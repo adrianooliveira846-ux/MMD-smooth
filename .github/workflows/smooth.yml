@@ -1,0 +1,155 @@
+name: Build smooth MikuDanceStudio
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: jstzwj/MikuDanceStudio
+          ref: 110aff38920e58fdef0fb069a517334b099f5d7c
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Add smooth interpolation
+        shell: python
+        run: |
+          SMOOTH = r"""// Smooth curve through a bone's keys (pure math, no Windows).
+          #pragma once
+          #include <cmath>
+          #include <vector>
+          struct Pose { unsigned frame; float p[3]; float q[4]; }; // q = x,y,z,w
+
+          struct V3 { double x, y, z; };
+          static void Mul(const double* a, const double* b, double* o) {
+              o[0]=a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1];
+              o[1]=a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0];
+              o[2]=a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3];
+              o[3]=a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2];
+          }
+          // Rotation that goes from a to b, as axis * angle
+          static V3 Delta(const float* a, const float* b) {
+              double c[4]={-a[0],-a[1],-a[2],a[3]}, d[4]={b[0],b[1],b[2],b[3]}, r[4];
+              Mul(c,d,r);
+              if (r[3]<0) for (double& v:r) v=-v;
+              double s=std::sqrt(r[0]*r[0]+r[1]*r[1]+r[2]*r[2]);
+              if (s<1e-9) return {0,0,0};
+              double k=2*std::atan2(s,r[3])/s;
+              return {r[0]*k,r[1]*k,r[2]*k};
+          }
+          // Position speed at a key, like Blender's "Auto Clamped"
+          static double Slope(const std::vector<Pose>& k, size_t i, int c) {
+              if (i==0 || i+1==k.size()) return 0;           // ease out of first, into last
+              double h0=k[i].frame-k[i-1].frame, h1=k[i+1].frame-k[i].frame;
+              double d0=(k[i].p[c]-k[i-1].p[c])/h0, d1=(k[i+1].p[c]-k[i].p[c])/h1;
+              if (d0*d1<=0) return 0;                        // peak or hold: no overshoot
+              double w0=2*h1+h0, w1=h1+2*h0;
+              return (w0+w1)/(w0/d0+w1/d1);
+          }
+          static V3 Spin(const std::vector<Pose>& k, size_t i) {
+              if (i==0 || i+1==k.size()) return {0,0,0};
+              double h0=k[i].frame-k[i-1].frame, h1=k[i+1].frame-k[i].frame;
+              V3 a=Delta(k[i-1].q,k[i].q), b=Delta(k[i].q,k[i+1].q);
+              auto mix=[&](double x,double y){ return (x/h0*h1 + y/h1*h0)/(h0+h1); };
+              return {mix(a.x,b.x), mix(a.y,b.y), mix(a.z,b.z)};
+          }
+          static void Turn(const float* q, V3 v, double* out) {  // q then rotation v
+              double a=std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);
+              double s=a<1e-9?0.5:std::sin(a/2)/a;
+              double base[4]={q[0],q[1],q[2],q[3]}, d[4]={v.x*s,v.y*s,v.z*s,std::cos(a/2)};
+              Mul(base,d,out);
+          }
+          static void Slerp(const double* a, const double* b, double t, double* o) {
+              double dot=0; for(int i=0;i<4;++i) dot+=a[i]*b[i];
+              double sign=dot<0?-1:1; dot=std::fabs(dot);
+              double wa=1-t, wb=t;
+              if (dot<0.9995) { double th=std::acos(dot); wa=std::sin((1-t)*th)/std::sin(th); wb=std::sin(t*th)/std::sin(th); }
+              double n=0; for(int i=0;i<4;++i){ o[i]=wa*a[i]+wb*sign*b[i]; n+=o[i]*o[i]; }
+              for(int i=0;i<4;++i) o[i]/=std::sqrt(n);
+          }
+          // Pose between key i and key i+1, t from 0 to 1
+          static Pose Sample(const std::vector<Pose>& k, size_t i, double t) {
+              double h=k[i+1].frame-k[i].frame, t2=t*t, t3=t2*t;
+              V3 w0=Spin(k,i), w1=Spin(k,i+1);
+              double c[4][4];
+              for(int j=0;j<4;++j){ c[0][j]=k[i].q[j]; c[3][j]=k[i+1].q[j]; }
+              Turn(k[i].q,   {w0.x*h/3, w0.y*h/3, w0.z*h/3}, c[1]);
+              Turn(k[i+1].q, {-w1.x*h/3, -w1.y*h/3, -w1.z*h/3}, c[2]);
+              Pose p{0,{},{}};
+              for(int a=0;a<3;++a)
+                  p.p[a]=float((2*t3-3*t2+1)*k[i].p[a] + (t3-2*t2+t)*h*Slope(k,i,a)
+                       + (-2*t3+3*t2)*k[i+1].p[a] + (t3-t2)*h*Slope(k,i+1,a));
+              double ab[4],bc[4],cd[4],abc[4],bcd[4],q[4];
+              Slerp(c[0],c[1],t,ab); Slerp(c[1],c[2],t,bc); Slerp(c[2],c[3],t,cd);
+              Slerp(ab,bc,t,abc); Slerp(bc,cd,t,bcd); Slerp(abc,bcd,t,q);
+              for(int j=0;j<4;++j) p.q[j]=float(q[j]);
+              return p;
+          }
+          """
+          from pathlib import Path
+          p = Path("src/model/model_keyframe.cpp")
+          s = p.read_text(encoding="utf-8")
+
+          def once(old, new):
+              global s
+              assert s.count(old) == 1, "source changed: " + old
+              s = s.replace(old, new)
+
+          once("void EvaluateBone(", r"""// Smooth mode (Caps Lock): one curve through the keys around this segment
+          static bool SmoothBone(mdl::ModelRecord& model, int boneIndex, std::uint32_t keyIndex,
+                                 float t, bool move) {
+              if (!(GetKeyState(VK_CAPITAL) & 1)) return false;
+              const auto& key = model.boneKeys[keyIndex];
+              const auto& prev = model.boneKeys[key.previous];
+              std::vector<Pose> k;
+              const auto add = [&](const auto& b) {
+                  k.push_back({b.frame, {b.position[0], b.position[1], b.position[2]},
+                               {b.rotation[0], b.rotation[1], b.rotation[2], b.rotation[3]}});
+              };
+              if (prev.frame > 0) add(model.boneKeys[prev.previous]);
+              const size_t at = k.size();
+              add(prev);
+              add(key);
+              if (key.next) add(model.boneKeys[key.next]);
+              const Pose pose = Sample(k, at, t);
+              auto& bone = model.boneTable[boneIndex];
+              for (int i = 0; i < 4; ++i) bone.rotQuat[i] = pose.q[i];
+              if (move)
+                  for (int i = 0; i < 3; ++i) bone.trans[i] = pose.p[i];
+              return true;
+          }
+
+          void EvaluateBone(""")
+
+          once("    InterpolateRotation(bone.rotQuat, rotation, key.rotation,",
+               """    if (position == previous.position &&
+                  SmoothBone(model, boneIndex, keyIndex, t, SupportsTranslation(bone)))
+                  return;
+              InterpolateRotation(bone.rotQuat, rotation, key.rotation,""")
+
+          once("namespace mikudancestudio {", '#include <vector>\n#include "smooth_curve.h"\n\nnamespace mikudancestudio {')
+          p.write_text(s, encoding="utf-8")
+          Path("src/model/smooth_curve.h").write_text(SMOOTH, encoding="utf-8")
+      - name: Get libraries
+        run: |
+          python -m pip install conan==2.27.1
+          conan profile detect --force
+          conan create recipes/bullet275 --profile:all profiles/x64 -s compiler.cppstd=17 -s build_type=Release --build=missing --lockfile=""
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          conan install . --profile:all profiles/x64 -s compiler.cppstd=17 -s build_type=Release --build=missing --lockfile="" --output-folder=out/ci
+      - name: Build
+        run: |
+          cmake -S . -B out/ci/build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:GITHUB_WORKSPACE/out/ci/build/generators/conan_toolchain.cmake" -DBUILD_TESTING=OFF -DMIKUDANCESTUDIO_DIAG=OFF
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build out/ci/build --config Release --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/release.py --build-dir out/ci/build --arch x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MikuDanceStudio-smooth
+          path: out/release/*.zip
