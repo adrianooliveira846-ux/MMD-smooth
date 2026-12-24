@@ -144,7 +144,7 @@ jobs:
           conan install . --profile:all profiles/x64 -s compiler.cppstd=17 -s build_type=Release --build=missing --lockfile="" --output-folder=out/ci
       - name: Build
         run: |
-          cmake -S . -B out/ci/build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:GITHUB_WORKSPACE/out/ci/build/generators/conan_toolchain.cmake" -DBUILD_TESTING=OFF -DMIKUDANCESTUDIO_DIAG=OFF
+          cmake -S . -B out/ci/build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:GITHUB_WORKSPACE/out/ci/build/generators/conan_toolchain.cmake" -DBUILD_TESTING=OFF -DMIKUDANCESTUDIO_DIAG=OFF -DMIKUDANCESTUDIO_EMBED_MME=ON
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build out/ci/build --config Release --parallel 4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
