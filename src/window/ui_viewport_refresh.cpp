@@ -90,6 +90,7 @@ void RefreshMainWindowViewport(MMDApp* app) {
     } else { // 0x42C89C
         const int fittedHeight = availableWidth * renderHeight / renderWidth;
         view.left = sidebar + 9;
+        view.right = view.left + availableWidth; // stop before the dock
         view.top = availableHeight / 2 - fittedHeight / 2 + 25;
         view.bottom = fittedHeight / 2 + availableHeight / 2 + 25;
     }
