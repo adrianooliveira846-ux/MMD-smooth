@@ -88,8 +88,8 @@ This is for MikuDanceStudio only, not the original MMD.
     the right in model mode with the bone panel open; facial and view panels slide left
   - 4c-2: DONE (works on my PC, screenshots checked) fix10.ps1 camera and model panels in the
     right dock, in model and camera mode
-  - 4c-3a: fix11.ps1 face panel in the right dock (dock 275 wide); view/play next to the curve
-    panel (NOT yet tested on my PC)
+  - 4c-3a: DONE (works on my PC, screenshot checked) fix11.ps1 face panel in the right dock
+    (dock 275 wide); view/play next to the curve panel
   - NEXT: 4c-3b light/shadow/accessory into the right dock (one open at a time), 4c-3c timeline
     along the bottom, 4c-4 bone list on the left, top toolbar
 - Repository: https://github.com/adrianooliveira846-ux/MMD-smooth
