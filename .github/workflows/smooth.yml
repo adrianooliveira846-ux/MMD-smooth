@@ -94,6 +94,7 @@ jobs:
           from pathlib import Path
           SMOOTH_UI = r"""// Curve window and per-bone Smooth switch. Included inside namespace timeline.
           static std::set<std::string> g_smoothBones;
+          static std::unordered_map<const void*, bool> g_enabled;  // fast lookup while animating
           static HWND g_curveWnd = nullptr, g_curveButton = nullptr;
 
           static std::string FixedName(const char* s, size_t max) {
@@ -148,11 +149,23 @@ jobs:
               v[4] = std::atan2(2 * (w * y + x * z), 1 - 2 * (x * x + y * y)) * deg;
               v[5] = std::atan2(2 * (w * z + x * y), 1 - 2 * (x * x + z * z)) * deg;
           }
-          static void Paint(HWND hwnd, HDC screen) {
+          static HDC g_cacheDc = nullptr;
+          static HBITMAP g_cacheBmp = nullptr;
+          static double g_first = 0, g_span = 0;
+          static int g_shownFrame = -1;
+          static unsigned long long g_signature = 0;
+          static void Render(HWND hwnd) {
               RECT r; GetClientRect(hwnd, &r);
-              HDC dc = CreateCompatibleDC(screen);
+              if (r.right <= 0 || r.bottom <= 0) return;
+              HDC screen = GetDC(hwnd);
+              if (!g_cacheDc) g_cacheDc = CreateCompatibleDC(screen);
               HBITMAP bmp = CreateCompatibleBitmap(screen, r.right, r.bottom);
-              HGDIOBJ oldBmp = SelectObject(dc, bmp);
+              SelectObject(g_cacheDc, bmp);
+              if (g_cacheBmp) DeleteObject(g_cacheBmp);
+              g_cacheBmp = bmp;
+              ReleaseDC(hwnd, screen);
+              HDC dc = g_cacheDc;
+              g_span = 0;
               FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
               SetBkMode(dc, TRANSPARENT);
               SetTextColor(dc, RGB(220, 220, 220));
@@ -179,6 +192,7 @@ jobs:
                       TextOutW(dc, 10, 50, L"This bone needs at least 2 keys.", 32);
                   } else {
                       const double first = poses.front().frame, span = poses.back().frame - first;
+                      g_first = first; g_span = span;
                       std::vector<std::array<double, 6>> samples(width);
                       size_t seg = 0;
                       for (int px = 0; px < width; ++px) {
@@ -233,15 +247,6 @@ jobs:
                               SelectObject(dc, grey);
                               DeleteObject(pen);
                           }
-                          const double now = g_Block->CurrentFrame();
-                          if (now >= first && now <= first + span) {
-                              HPEN white = CreatePen(PS_SOLID, 1, RGB(255, 255, 255));
-                              SelectObject(dc, white);
-                              const int x = 10 + static_cast<int>((now - first) / span * (width - 1));
-                              MoveToEx(dc, x, top + 18, nullptr); LineTo(dc, x, top + panelHeight - 4);
-                              SelectObject(dc, grey);
-                              DeleteObject(white);
-                          }
                           SelectObject(dc, oldPen);
                           DeleteObject(grey);
                           const wchar_t* title = panel ? L"Rotation (red X, green Y, blue Z)"
@@ -253,14 +258,49 @@ jobs:
               wchar_t current[96] = {};
               GetWindowTextW(g_curveButton, current, 96);
               if (wcscmp(current, label)) SetWindowTextW(g_curveButton, label);
-              BitBlt(screen, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
-              SelectObject(dc, oldBmp);
-              DeleteObject(bmp);
-              DeleteDC(dc);
+          }
+          static unsigned long long Signature(HWND h) {
+              unsigned long long s = 1469598103934665603ULL;
+              const auto mix = [&](const void* p, size_t n) {
+                  for (size_t i = 0; i < n; ++i) s = (s ^ static_cast<const unsigned char*>(p)[i]) * 1099511628211ULL;
+              };
+              RECT r; GetClientRect(h, &r); mix(&r, sizeof(r));
+              if (auto* m = CurrentModel()) {
+                  const int bone = m->selectedBone;
+                  const bool on = g_smoothBones.count(BoneId(*m, bone)) != 0;
+                  mix(&m, sizeof(m)); mix(&bone, sizeof(bone)); mix(&on, sizeof(on));
+                  for (auto i : KeyIndices(*m, bone)) {
+                      const auto& k = m->boneKeys[i];
+                      mix(&k.frame, sizeof(k.frame)); mix(k.interpolation, sizeof(k.interpolation));
+                      mix(k.position, sizeof(k.position)); mix(k.rotation, sizeof(k.rotation));
+                  }
+              }
+              return s;
+          }
+          static void Refresh(HWND h) {
+              const auto signature = Signature(h);
+              const int frame = g_Block->CurrentFrame();
+              if (signature != g_signature) { g_signature = signature; Render(h); }
+              else if (frame == g_shownFrame) return;
+              g_shownFrame = frame;
+              InvalidateRect(h, nullptr, FALSE);
+          }
+          static void Paint(HWND h, HDC screen) {
+              RECT r; GetClientRect(h, &r);
+              if (g_cacheDc) BitBlt(screen, 0, 0, r.right, r.bottom, g_cacheDc, 0, 0, SRCCOPY);
+              if (g_span > 0 && g_shownFrame >= g_first && g_shownFrame <= g_first + g_span) {
+                  const int x = 10 + static_cast<int>((g_shownFrame - g_first) / g_span * (r.right - 21));
+                  RECT line = {x, 56, x + 1, r.bottom - 4};
+                  FillRect(screen, &line, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+              }
           }
           static LRESULT CALLBACK CurveProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
               switch (msg) {
-              case WM_TIMER: InvalidateRect(h, nullptr, FALSE); return 0;
+              case WM_SIZE:  // no work while minimized
+                  if (w == SIZE_MINIMIZED) KillTimer(h, 1);
+                  else if (g_curveButton) { g_signature = 0; SetTimer(h, 1, 200, nullptr); }
+                  return 0;
+              case WM_TIMER: g_enabled.clear(); Refresh(h); return 0;
               case WM_ERASEBKGND: return 1;
               case WM_PAINT: {
                   PAINTSTRUCT ps;
@@ -274,33 +314,53 @@ jobs:
                           const std::string id = BoneId(*m, m->selectedBone);
                           if (!g_smoothBones.erase(id)) g_smoothBones.insert(id);
                           SaveSmoothBones();
-                          InvalidateRect(h, nullptr, FALSE);
+                          g_enabled.clear();
+                          Refresh(h);
                       }
                       SetFocus(GetWindow(h, GW_OWNER));
                   }
                   return 0;
-              case WM_CLOSE: ShowWindow(h, SW_MINIMIZE); return 0;
+              case WM_CLOSE: KillTimer(h, 1); ShowWindow(h, SW_HIDE); return 0;  // costs nothing while hidden
               }
               return DefWindowProcW(h, msg, w, l);
           }
-          static void EnsureCurveWindow() {
-              static bool tried = false;
-              if (tried) return;
-              tried = true;
-              LoadSmoothBones();
-              WNDCLASSW wc = {};
-              wc.lpfnWndProc = CurveProc;
-              wc.hInstance = GetModuleHandleW(nullptr);
-              wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
-              wc.lpszClassName = L"SmoothCurves";
-              RegisterClassW(&wc);
-              g_curveWnd = CreateWindowExW(0, wc.lpszClassName, L"Smooth curves", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                                           80, 80, 620, 460, GetActiveWindow(), nullptr, wc.hInstance, nullptr);
-              if (!g_curveWnd) return;
-              g_curveButton = CreateWindowExW(0, L"BUTTON", L"Select a bone", WS_CHILD | WS_VISIBLE,
-                                              10, 6, 320, 28, g_curveWnd, nullptr, wc.hInstance, nullptr);
-              SetTimer(g_curveWnd, 1, 100, nullptr);
+          static void OpenCurveWindow(HWND owner) {
+              if (!g_curveWnd) {
+                  WNDCLASSW wc = {};
+                  wc.lpfnWndProc = CurveProc;
+                  wc.hInstance = GetModuleHandleW(nullptr);
+                  wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+                  wc.lpszClassName = L"SmoothCurves";
+                  RegisterClassW(&wc);
+                  g_curveWnd = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, L"Smooth curves",
+                                               WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_THICKFRAME | WS_CLIPCHILDREN,
+                                               80, 80, 380, 280, owner, nullptr, wc.hInstance, nullptr);
+                  if (!g_curveWnd) return;
+                  g_curveButton = CreateWindowExW(0, L"BUTTON", L"Select a bone", WS_CHILD | WS_VISIBLE,
+                                                  10, 6, 230, 26, g_curveWnd, nullptr, wc.hInstance, nullptr);
+              }
               ShowWindow(g_curveWnd, SW_SHOWNOACTIVATE);
+              g_signature = 0;
+              Refresh(g_curveWnd);
+              SetTimer(g_curveWnd, 1, 200, nullptr);
+          }
+          static LRESULT CALLBACK MenuProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+              if (msg == WM_COMMAND && !l && LOWORD(w) == 0x7A11) { OpenCurveWindow(h); return 0; }
+              return DefSubclassProc(h, msg, w, l);
+          }
+          static void EnsureCurveWindow() {
+              static bool done = false;
+              if (done || !g_Block) return;
+              HWND main = static_cast<HWND>(g_Block->MainWindow());
+              if (!main || !GetMenu(main)) return;
+              done = true;
+              LoadSmoothBones();
+              HMENU sub = CreatePopupMenu();
+              AppendMenuW(sub, MF_STRING, 0x7A11, L"Curve window");
+              AppendMenuW(GetMenu(main), MF_POPUP, reinterpret_cast<UINT_PTR>(sub), L"Smooth");
+              DrawMenuBar(main);
+              SetWindowSubclass(main, MenuProc, 1, 0);
+              OpenCurveWindow(main);
           }
 
           """
@@ -315,7 +375,12 @@ jobs:
           once("void EvaluateBone(", SMOOTH_UI + r"""// Smooth mode (Caps Lock): one curve through the keys around this segment
           static bool SmoothBone(mdl::ModelRecord& model, int boneIndex, std::uint32_t keyIndex,
                                  float t, bool move) {
-              if (!g_smoothBones.count(BoneId(model, boneIndex))) return false;
+              if (g_smoothBones.empty()) return false;
+              const void* id = &model.boneTable[boneIndex];
+              auto found = g_enabled.find(id);
+              if (found == g_enabled.end())
+                  found = g_enabled.emplace(id, g_smoothBones.count(BoneId(model, boneIndex)) != 0).first;
+              if (!found->second) return false;
               const auto& key = model.boneKeys[keyIndex];
               const auto& prev = model.boneKeys[key.previous];
               std::vector<Pose> k;
@@ -347,7 +412,7 @@ jobs:
           once("    auto& bone = model.boneTable[boneIndex];\n    const auto& key = model.boneKeys[keyIndex];\n    const auto* binding",
                "    EnsureCurveWindow();\n    auto& bone = model.boneTable[boneIndex];\n    const auto& key = model.boneKeys[keyIndex];\n    const auto* binding")
 
-          once("namespace mikudancestudio {", '#include <algorithm>\n#include <array>\n#include <cmath>\n#include <fstream>\n#include <set>\n#include <string>\n#include <vector>\n#include "mikudancestudio/mmd_app.hpp"\n#include "smooth_curve.h"\n\nnamespace mikudancestudio {')
+          once("namespace mikudancestudio {", '#include <algorithm>\n#include <array>\n#include <cmath>\n#include <fstream>\n#include <set>\n#include <string>\n#include <unordered_map>\n#include <commctrl.h>\n#pragma comment(lib, "comctl32.lib")\n#include <vector>\n#include "mikudancestudio/mmd_app.hpp"\n#include "smooth_curve.h"\n\nnamespace mikudancestudio {')
           p.write_text(s, encoding="utf-8")
           Path("src/model/smooth_curve.h").write_text(SMOOTH, encoding="utf-8")
       - name: Get libraries
