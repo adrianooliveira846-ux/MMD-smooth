@@ -19,114 +19,91 @@ jobs:
       - name: Add smooth interpolation
         shell: python
         run: |
-          SMOOTH = r"""// Smooth curve through a bone's keys (pure math, no Windows).
-          #pragma once
-          #include <cmath>
-          #include <vector>
-          struct Pose { unsigned frame; float p[3]; float q[4];
-              float s[3] = {0, 0, 0}; unsigned mask = 0; float spin = 1; }; // q = x,y,z,w
-
-          struct V3 { double x, y, z; };
-          static void Mul(const double* a, const double* b, double* o) {
-              o[0]=a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1];
-              o[1]=a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0];
-              o[2]=a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3];
-              o[3]=a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2];
-          }
-          // Rotation that goes from a to b, as axis * angle
-          static V3 Delta(const float* a, const float* b) {
-              double c[4]={-a[0],-a[1],-a[2],a[3]}, d[4]={b[0],b[1],b[2],b[3]}, r[4];
-              Mul(c,d,r);
-              if (r[3]<0) for (double& v:r) v=-v;
-              double s=std::sqrt(r[0]*r[0]+r[1]*r[1]+r[2]*r[2]);
-              if (s<1e-9) return {0,0,0};
-              double k=2*std::atan2(s,r[3])/s;
-              return {r[0]*k,r[1]*k,r[2]*k};
-          }
-          // Position speed at a key, like Blender's "Auto Clamped"
-          static double Slope(const std::vector<Pose>& k, size_t i, int c) {
-              if (k[i].mask & (1u << c)) return k[i].s[c];
-              if (i==0 || i+1==k.size()) return 0;           // ease out of first, into last
-              double h0=k[i].frame-k[i-1].frame, h1=k[i+1].frame-k[i].frame;
-              double d0=(k[i].p[c]-k[i-1].p[c])/h0, d1=(k[i+1].p[c]-k[i].p[c])/h1;
-              if (d0*d1<=0) return 0;                        // peak or hold: no overshoot
-              double w0=2*h1+h0, w1=h1+2*h0;
-              return (w0+w1)/(w0/d0+w1/d1);
-          }
-          static V3 Spin(const std::vector<Pose>& k, size_t i) {
-              if (i==0 || i+1==k.size()) return {0,0,0};
-              double h0=k[i].frame-k[i-1].frame, h1=k[i+1].frame-k[i].frame;
-              V3 a=Delta(k[i-1].q,k[i].q), b=Delta(k[i].q,k[i+1].q);
-              auto mix=[&](double x,double y){ return (x/h0*h1 + y/h1*h0)/(h0+h1); };
-              const double m=k[i].spin;
-              return {m*mix(a.x,b.x), m*mix(a.y,b.y), m*mix(a.z,b.z)};
-          }
-          static void Turn(const float* q, V3 v, double* out) {  // q then rotation v
-              double a=std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);
-              double s=a<1e-9?0.5:std::sin(a/2)/a;
-              double base[4]={q[0],q[1],q[2],q[3]}, d[4]={v.x*s,v.y*s,v.z*s,std::cos(a/2)};
-              Mul(base,d,out);
-          }
-          static void Slerp(const double* a, const double* b, double t, double* o) {
-              double dot=0; for(int i=0;i<4;++i) dot+=a[i]*b[i];
-              double sign=dot<0?-1:1; dot=std::fabs(dot);
-              double wa=1-t, wb=t;
-              if (dot<0.9995) { double th=std::acos(dot); wa=std::sin((1-t)*th)/std::sin(th); wb=std::sin(t*th)/std::sin(th); }
-              double n=0; for(int i=0;i<4;++i){ o[i]=wa*a[i]+wb*sign*b[i]; n+=o[i]*o[i]; }
-              for(int i=0;i<4;++i) o[i]/=std::sqrt(n);
-          }
-          // Pose between key i and key i+1, t from 0 to 1
-          static Pose Sample(const std::vector<Pose>& k, size_t i, double t) {
-              double h=k[i+1].frame-k[i].frame, t2=t*t, t3=t2*t;
-              V3 w0=Spin(k,i), w1=Spin(k,i+1);
-              double c[4][4];
-              for(int j=0;j<4;++j){ c[0][j]=k[i].q[j]; c[3][j]=k[i+1].q[j]; }
-              Turn(k[i].q,   {w0.x*h/3, w0.y*h/3, w0.z*h/3}, c[1]);
-              Turn(k[i+1].q, {-w1.x*h/3, -w1.y*h/3, -w1.z*h/3}, c[2]);
-              Pose p{0,{},{}};
-              for(int a=0;a<3;++a)
-                  p.p[a]=float((2*t3-3*t2+1)*k[i].p[a] + (t3-2*t2+t)*h*Slope(k,i,a)
-                       + (-2*t3+3*t2)*k[i+1].p[a] + (t3-t2)*h*Slope(k,i+1,a));
-              double ab[4],bc[4],cd[4],abc[4],bcd[4],q[4];
-              Slerp(c[0],c[1],t,ab); Slerp(c[1],c[2],t,bc); Slerp(c[2],c[3],t,cd);
-              Slerp(ab,bc,t,abc); Slerp(bc,cd,t,bcd); Slerp(abc,bcd,t,q);
-              for(int j=0;j<4;++j) p.q[j]=float(q[j]);
-              return p;
-          }
-          """
-          from pathlib import Path
-          SMOOTH_UI = r"""// Curve window and per-bone Smooth switch. Included inside namespace timeline.
-          static std::set<std::string> g_smoothBones;
-          static std::unordered_map<const void*, bool> g_enabled;  // fast lookup while animating
-          static HWND g_curveWnd = nullptr, g_curveButton = nullptr;
-
-          struct Handle { float s[3] = {0, 0, 0}; unsigned mask = 0; float spin = 1; };
-          static std::map<std::string, Handle> g_handles;  // "model<tab>bone<tab>frame"
-          static unsigned g_edit = 0;
-          static void ApplyHandle(const std::string& bone, Pose& p) {
-              const auto it = g_handles.find(bone + "\t" + std::to_string(p.frame));
-              if (it == g_handles.end()) return;
-              for (int c = 0; c < 3; ++c) p.s[c] = it->second.s[c];
-              p.mask = it->second.mask;
-              p.spin = it->second.spin;
-          }
-          static std::string HandlePath();
-          static void SaveHandles() {
-              std::ofstream out(HandlePath().c_str(), std::ios::binary);
-              for (const auto& h : g_handles)
-                  out << h.first << '|' << h.second.mask << ' ' << h.second.s[0] << ' ' << h.second.s[1]
-                      << ' ' << h.second.s[2] << ' ' << h.second.spin << '\n';
-          }
-          static void LoadHandles() {
-              std::ifstream in(HandlePath().c_str(), std::ios::binary);
-              for (std::string line; std::getline(in, line);) {
-                  const auto bar = line.rfind('|');
-                  if (bar == std::string::npos) continue;
-                  std::istringstream v(line.substr(bar + 1));
-                  Handle h;
-                  if (v >> h.mask >> h.s[0] >> h.s[1] >> h.s[2] >> h.spin) g_handles[line.substr(0, bar)] = h;
+          MATH = r"""// Curve math shared by playback and the graph. Channels: pos X,Y,Z then rotation X,Y,Z (degrees).
+          static const float kAuto = 1e30f;
+          struct Handle {  // left/right speed per frame, left/right length in frames; kAuto = automatic
+              float l[6], r[6], a[6], b[6];
+              Handle() { for (int i = 0; i < 6; ++i) l[i] = r[i] = a[i] = b[i] = kAuto; }
+          };
+          struct Key { double frame; double v[6]; Handle h; };
+          static const double kDeg = 57.295779513082323;
+          static void ToEuler(const float* q, double* e) {
+              const double x = q[0], y = q[1], z = q[2], w = q[3];
+              double s = 2 * (w * x - y * z);
+              s = s > 1 ? 1 : (s < -1 ? -1 : s);
+              e[0] = std::asin(s) * kDeg;
+              if (std::fabs(s) < 0.99999) {
+                  e[1] = std::atan2(2 * (w * y + x * z), 1 - 2 * (x * x + y * y)) * kDeg;
+                  e[2] = std::atan2(2 * (w * z + x * y), 1 - 2 * (x * x + z * z)) * kDeg;
+              } else {
+                  e[1] = std::atan2(2 * (w * y - x * z), 1 - 2 * (y * y + z * z)) * kDeg;
+                  e[2] = 0;
               }
           }
+          static void ToQuat(const double* e, float* q) {
+              const double x = e[0] / kDeg / 2, y = e[1] / kDeg / 2, z = e[2] / kDeg / 2;
+              const double sx = std::sin(x), cx = std::cos(x), sy = std::sin(y), cy = std::cos(y), sz = std::sin(z), cz = std::cos(z);
+              q[0] = float(cy * sx * cz + sy * cx * sz);
+              q[1] = float(sy * cx * cz - cy * sx * sz);
+              q[2] = float(cy * cx * sz - sy * sx * cz);
+              q[3] = float(cy * cx * cz + sy * sx * sz);
+          }
+          // Pick the angles closest to the previous key, so curves do not jump
+          static void Continue(const double* prev, double* e) {
+              double best[3] = {0, 0, 0}, score = 1e30;
+              for (int option = 0; option < 2; ++option) {
+                  double c[3] = {option ? 180 - e[0] : e[0], option ? e[1] + 180 : e[1], option ? e[2] + 180 : e[2]};
+                  double total = 0;
+                  for (int i = 0; i < 3; ++i) {
+                      c[i] -= 360 * std::floor((c[i] - prev[i] + 180) / 360);
+                      total += std::fabs(c[i] - prev[i]);
+                  }
+                  if (total < score - 1e-6) { score = total; for (int i = 0; i < 3; ++i) best[i] = c[i]; }
+              }
+              for (int i = 0; i < 3; ++i) e[i] = best[i];
+          }
+          static double AutoSpeed(const std::vector<Key>& k, size_t i, int c) {
+              if (i == 0 || i + 1 >= k.size()) return 0;
+              const double h0 = k[i].frame - k[i - 1].frame, h1 = k[i + 1].frame - k[i].frame;
+              const double d0 = (k[i].v[c] - k[i - 1].v[c]) / h0, d1 = (k[i + 1].v[c] - k[i].v[c]) / h1;
+              if (d0 * d1 <= 0) return 0;
+              const double a = 2 * h1 + h0, b = h1 + 2 * h0;
+              return (a + b) / (a / d0 + b / d1);
+          }
+          // side -1 = left handle, +1 = right handle
+          static void HandlePoint(const std::vector<Key>& k, size_t i, int c, int side, double& x, double& y) {
+              const bool exists = side < 0 ? i > 0 : i + 1 < k.size();
+              double len = 0, speed = side < 0 ? k[i].h.l[c] : k[i].h.r[c];
+              if (speed == kAuto) speed = AutoSpeed(k, i, c);
+              if (exists) {
+                  const double gap = std::fabs(k[i + side].frame - k[i].frame);
+                  len = side < 0 ? k[i].h.a[c] : k[i].h.b[c];
+                  if (len == kAuto) len = gap / 3;
+                  len = len > gap ? gap : len;
+              }
+              x = k[i].frame + side * len;
+              y = k[i].v[c] + side * len * speed;
+          }
+          static double Bez(double a, double b, double c, double d, double u) {
+              const double v = 1 - u;
+              return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d;
+          }
+          static double Value(const std::vector<Key>& k, size_t i, int c, double frame) {
+              double px, py, qx, qy, lo = 0, hi = 1;
+              HandlePoint(k, i, c, 1, px, py);
+              HandlePoint(k, i + 1, c, -1, qx, qy);
+              for (int n = 0; n < 30; ++n) {
+                  const double m = (lo + hi) / 2;
+                  (Bez(k[i].frame, px, qx, k[i + 1].frame, m) < frame ? lo : hi) = m;
+              }
+              return Bez(k[i].v[c], py, qy, k[i + 1].v[c], lo);
+          }
+          """
+          UI = r"""// Graph editor and per-bone Smooth switch. Included inside namespace timeline.
+          static std::set<std::string> g_smoothBones;
+          static std::map<std::string, Handle> g_handles;  // "model<tab>bone<tab>frame"
+          static std::unordered_map<const void*, bool> g_enabled;
+          static HWND g_wnd = nullptr;
           static std::string FixedName(const char* s, size_t max) {
               size_t n = 0;
               while (n < max && s[n]) ++n;
@@ -136,375 +113,414 @@ jobs:
               return FixedName(m.name, sizeof(m.name)) + "\t" +
                      FixedName(m.boneTable[bone].name, sizeof(m.boneTable[bone].name));
           }
-          static std::string SettingsPath() {
+          static std::string FilePath(const char* name) {
               char path[MAX_PATH] = {};
               GetModuleFileNameA(nullptr, path, MAX_PATH);
-              std::string s(path);
-              return s.substr(0, s.find_last_of('\\') + 1) + "smooth_bones.txt";
+              const std::string s(path);
+              return s.substr(0, s.find_last_of('\\') + 1) + name;
           }
-          static std::string HandlePath() {
-              const std::string s = SettingsPath();
-              return s.substr(0, s.find_last_of('\\') + 1) + "smooth_handles.txt";
-          }
-          static void LoadSmoothBones() {
-              std::ifstream in(SettingsPath().c_str(), std::ios::binary);
+          static void Load() {
+              std::ifstream in(FilePath("smooth_bones.txt").c_str(), std::ios::binary);
               for (std::string line; std::getline(in, line);)
                   if (!line.empty()) g_smoothBones.insert(line);
+              std::ifstream curves(FilePath("smooth_curves.txt").c_str(), std::ios::binary);
+              for (std::string line; std::getline(curves, line);) {
+                  const auto bar = line.rfind('|');
+                  if (bar == std::string::npos) continue;
+                  std::istringstream v(line.substr(bar + 1));
+                  Handle h;
+                  for (float* a : {h.l, h.r, h.a, h.b})
+                      for (int i = 0; i < 6; ++i) v >> a[i];
+                  if (v) g_handles[line.substr(0, bar)] = h;
+              }
           }
-          static void SaveSmoothBones() {
-              std::ofstream out(SettingsPath().c_str(), std::ios::binary);
+          static void Save() {
+              std::ofstream out(FilePath("smooth_bones.txt").c_str(), std::ios::binary);
               for (const auto& b : g_smoothBones) out << b << '\n';
+              std::ofstream curves(FilePath("smooth_curves.txt").c_str(), std::ios::binary);
+              curves.precision(9);
+              for (const auto& e : g_handles) {
+                  curves << e.first << '|';
+                  for (const float* a : {e.second.l, e.second.r, e.second.a, e.second.b})
+                      for (int i = 0; i < 6; ++i) curves << a[i] << ' ';
+                  curves << '\n';
+              }
           }
-          static mdl::ModelRecord* CurrentModel() {
-              auto* app = g_Block;
-              if (!app) return nullptr;
-              auto* m = app->SelectedModel();
-              if (!m || m->selectedBone < 0 || m->selectedBone >= static_cast<int>(m->boneCount)) return nullptr;
-              return m;
-          }
-          static std::vector<std::uint32_t> KeyIndices(const mdl::ModelRecord& m, int bone) {
-              std::vector<std::uint32_t> out;
+          // All keys of a bone, in order, with continuous angles and the hand-set handles
+          static std::vector<Key> Keys(const mdl::ModelRecord& m, int bone, std::vector<std::uint32_t>* indices) {
+              std::vector<Key> out;
+              const std::string id = g_handles.empty() ? std::string() : BoneId(m, bone);
               std::uint32_t i = static_cast<std::uint32_t>(bone);
               for (int n = 0; n < 100000; ++n) {
-                  out.push_back(i);
-                  const std::uint32_t next = m.boneKeys[i].next;
-                  if (!next || m.boneKeys[next].frame <= m.boneKeys[i].frame) break;
-                  i = next;
+                  const auto& b = m.boneKeys[i];
+                  Key k = {static_cast<double>(b.frame), {b.position[0], b.position[1], b.position[2], 0, 0, 0}, Handle()};
+                  ToEuler(b.rotation, k.v + 3);
+                  if (!out.empty()) Continue(out.back().v + 3, k.v + 3);
+                  if (!g_handles.empty()) {
+                      const auto found = g_handles.find(id + "\t" + std::to_string(b.frame));
+                      if (found != g_handles.end()) k.h = found->second;
+                  }
+                  out.push_back(k);
+                  if (indices) indices->push_back(i);
+                  if (!b.next || m.boneKeys[b.next].frame <= b.frame) break;
+                  i = b.next;
               }
               return out;
           }
-          // X, Y, Z and three rotation angles in degrees
-          static void Values(const Pose& p, double* v) {
-              const double x = p.q[0], y = p.q[1], z = p.q[2], w = p.q[3], deg = 57.29577951;
-              double s = 2 * (w * x - y * z);
-              s = s > 1 ? 1 : (s < -1 ? -1 : s);
-              v[0] = p.p[0]; v[1] = p.p[1]; v[2] = p.p[2];
-              v[3] = std::asin(s) * deg;
-              v[4] = std::atan2(2 * (w * y + x * z), 1 - 2 * (x * x + y * y)) * deg;
-              v[5] = std::atan2(2 * (w * z + x * y), 1 - 2 * (x * x + z * z)) * deg;
-          }
-          static HDC g_cacheDc = nullptr;
-          static HBITMAP g_cacheBmp = nullptr;
-          static double g_first = 0, g_span = 0;
-          static int g_shownFrame = -1;
+
+          // ---- window ----
+          static const COLORREF kColors[6] = {RGB(255, 100, 100), RGB(140, 220, 80), RGB(90, 150, 255),
+                                              RGB(255, 100, 100), RGB(140, 220, 80), RGB(90, 150, 255)};
+          static const wchar_t* kNames[6] = {L"Pos X", L"Pos Y", L"Pos Z", L"Rot X", L"Rot Y", L"Rot Z"};
+          struct Button { RECT r; int id; };  // 0-5 channel, 6 smooth, 7 auto, 8 flat, 9 sharp
+          static std::vector<Button> g_buttons;
+          static std::vector<Key> g_keys;
+          static std::string g_bone;
+          static bool g_on = false;
+          static int g_channel = 5, g_sel = 1, g_drag = 0, g_frame = -1;
+          static double g_x0 = 0, g_x1 = 30, g_y0 = -1, g_y1 = 1;  // visible frames and values
+          static RECT g_plot = {};
           static unsigned long long g_signature = 0;
-          struct View {
-              std::vector<Pose> poses;
-              std::string bone;
-              double lo[2], hi[2];
-              int width = 0, panel = 0;
-              bool on = false;
-          };
-          static View g_view;
-          static int g_dragKey = -1, g_dragAxis = 0, g_dragSide = 1;  // axis 3 = rotation speed
-          static const int kArm = 30;  // handle length in pixels
-          static int KeyX(size_t i) {
-              return 10 + static_cast<int>((g_view.poses[i].frame - g_first) / g_span * (g_view.width - 1));
+          static HDC g_dc = nullptr;
+          static HBITMAP g_bmp = nullptr;
+
+          static mdl::ModelRecord* CurrentModel() {
+              if (!g_Block) return nullptr;
+              auto* m = g_Block->SelectedModel();
+              if (!m || m->selectedBone < 0 || m->selectedBone >= static_cast<int>(m->boneCount)) return nullptr;
+              return m;
           }
-          static int ValueY(int panel, double v) {
-              const int top = 40 + panel * g_view.panel;
-              int y = top + 20 + static_cast<int>((g_view.hi[panel] - v) / (g_view.hi[panel] - g_view.lo[panel]) *
-                                                  (g_view.panel - 28));
-              return (std::max)(top + 14, (std::min)(top + g_view.panel - 4, y));
+          static int PX(double f) { return g_plot.left + int((f - g_x0) / (g_x1 - g_x0) * (g_plot.right - g_plot.left)); }
+          static int PY(double v) {
+              const double y = g_plot.bottom - (v - g_y0) / (g_y1 - g_y0) * (g_plot.bottom - g_plot.top);
+              return int(y < -4000 ? -4000 : (y > 4000 ? 4000 : y));
           }
-          static int SpinY(float spin) {
-              const int bottom = 40 + 2 * g_view.panel - 8;
-              return bottom - static_cast<int>(spin / 3.0f * (g_view.panel - 30));
+          static void Line(HDC dc, int x0, int y0, int x1, int y1, COLORREF c, int width = 1) {
+              HPEN pen = CreatePen(PS_SOLID, width, c);
+              HGDIOBJ old = SelectObject(dc, pen);
+              MoveToEx(dc, x0, y0, nullptr);
+              LineTo(dc, x1, y1);
+              SelectObject(dc, old);
+              DeleteObject(pen);
           }
-          static double ArmFrames() { return kArm * g_span / (g_view.width - 1); }
-          static bool Moves(int axis) {
-              for (const auto& p : g_view.poses)
-                  if (std::fabs(p.p[axis] - g_view.poses[0].p[axis]) > 0.001f) return true;
-              return false;
-          }
-          static void Dot(HDC dc, int x, int y, COLORREF color) {
-              RECT r = {x - 3, y - 3, x + 4, y + 4};
-              HBRUSH b = CreateSolidBrush(color);
-              FillRect(dc, &r, b);
-              DeleteObject(b);
-          }
-          static void DrawHandles(HDC dc) {
-              if (!g_view.on) return;
-              const COLORREF colors[3] = {RGB(255, 90, 90), RGB(90, 220, 90), RGB(100, 150, 255)};
-              for (size_t i = 0; i < g_view.poses.size(); ++i) {
-                  const int x = KeyX(i);
-                  for (int a = 0; a < 3; ++a) {
-                      if (!Moves(a)) continue;
-                      const double v = g_view.poses[i].p[a], d = Slope(g_view.poses, i, a) * ArmFrames();
-                      HPEN pen = CreatePen(PS_SOLID, 1, colors[a]);
-                      HGDIOBJ old = SelectObject(dc, pen);
-                      MoveToEx(dc, x - kArm, ValueY(0, v - d), nullptr);
-                      LineTo(dc, x, ValueY(0, v));
-                      LineTo(dc, x + kArm, ValueY(0, v + d));
-                      SelectObject(dc, old);
-                      DeleteObject(pen);
-                      Dot(dc, x - kArm, ValueY(0, v - d), colors[a]);
-                      Dot(dc, x + kArm, ValueY(0, v + d), colors[a]);
-                  }
-                  if (i && i + 1 < g_view.poses.size()) Dot(dc, x, SpinY(g_view.poses[i].spin), RGB(255, 220, 60));
+          static void Shape(HDC dc, int x, int y, int size, COLORREF c, bool diamond) {
+              HBRUSH brush = CreateSolidBrush(c);
+              HGDIOBJ oldBrush = SelectObject(dc, brush);
+              HGDIOBJ oldPen = SelectObject(dc, GetStockObject(BLACK_PEN));
+              if (diamond) {
+                  const POINT p[4] = {{x, y - size}, {x + size, y}, {x, y + size}, {x - size, y}};
+                  Polygon(dc, p, 4);
+              } else {
+                  Ellipse(dc, x - size, y - size, x + size + 1, y + size + 1);
               }
+              SelectObject(dc, oldPen);
+              SelectObject(dc, oldBrush);
+              DeleteObject(brush);
           }
-          static void Render(HWND hwnd) {
-              RECT r; GetClientRect(hwnd, &r);
+          static int AddButton(HDC dc, int x, int y, int id, const wchar_t* text, bool active, COLORREF tag) {
+              SIZE size = {};
+              GetTextExtentPoint32W(dc, text, int(wcslen(text)), &size);
+              const RECT r = {x, y, x + size.cx + 16, y + 22};
+              HBRUSH brush = CreateSolidBrush(active ? RGB(71, 114, 179) : RGB(84, 84, 84));
+              FillRect(dc, &r, brush);
+              DeleteObject(brush);
+              if (tag) Line(dc, x + 2, y + 1, x + 2, y + 21, tag, 4);
+              TextOutW(dc, x + 9, y + 3, text, int(wcslen(text)));
+              g_buttons.push_back({r, id});
+              return r.right + 4;
+          }
+          static void FitValues() {
+              g_y0 = 1e30; g_y1 = -1e30;
+              for (size_t i = 0; i < g_keys.size(); ++i) {
+                  for (int side = -1; side <= 1; ++side) {
+                      double x = g_keys[i].frame, y = g_keys[i].v[g_channel];
+                      if (side) HandlePoint(g_keys, i, g_channel, side, x, y);
+                      g_y0 = y < g_y0 ? y : g_y0;
+                      g_y1 = y > g_y1 ? y : g_y1;
+                  }
+              }
+              double pad = (g_y1 - g_y0) * 0.15;
+              if (pad < (g_channel < 3 ? 0.5 : 10)) pad = g_channel < 3 ? 0.5 : 10;
+              g_y0 -= pad; g_y1 += pad;
+          }
+          static void Render(HWND h) {
+              RECT r;
+              GetClientRect(h, &r);
               if (r.right <= 0 || r.bottom <= 0) return;
-              HDC screen = GetDC(hwnd);
-              if (!g_cacheDc) g_cacheDc = CreateCompatibleDC(screen);
+              HDC screen = GetDC(h);
+              if (!g_dc) g_dc = CreateCompatibleDC(screen);
               HBITMAP bmp = CreateCompatibleBitmap(screen, r.right, r.bottom);
-              SelectObject(g_cacheDc, bmp);
-              if (g_cacheBmp) DeleteObject(g_cacheBmp);
-              g_cacheBmp = bmp;
-              ReleaseDC(hwnd, screen);
-              HDC dc = g_cacheDc;
-              g_span = 0;
-              g_view.on = false;
-              FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+              SelectObject(g_dc, bmp);
+              if (g_bmp) DeleteObject(g_bmp);
+              g_bmp = bmp;
+              ReleaseDC(h, screen);
+              HDC dc = g_dc;
+              SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
+              HBRUSH back = CreateSolidBrush(RGB(48, 48, 48));
+              FillRect(dc, &r, back);
+              DeleteObject(back);
               SetBkMode(dc, TRANSPARENT);
-              SetTextColor(dc, RGB(220, 220, 220));
+              SetTextColor(dc, RGB(230, 230, 230));
+              g_buttons.clear();
+              g_plot = {40, 62, r.right - 14, r.bottom - 20};
               auto* m = CurrentModel();
-              const wchar_t* label = L"Select a bone";
-              wchar_t text[96] = {};
-              if (m) {
-                  const int bone = m->selectedBone;
-                  const bool on = g_smoothBones.count(BoneId(*m, bone)) != 0;
-                  wchar_t name[32] = {};
-                  const std::string raw = FixedName(m->boneTable[bone].name, sizeof(m->boneTable[bone].name));
-                  MultiByteToWideChar(932, 0, raw.c_str(), -1, name, 31);
-                  swprintf_s(text, L"Smooth %ls: %ls", on ? L"ON" : L"OFF", name);
-                  label = text;
-                  const auto index = KeyIndices(*m, bone);
-                  std::vector<Pose> poses;
-                  for (auto i : index) {
-                      const auto& k = m->boneKeys[i];
-                      poses.push_back({k.frame, {k.position[0], k.position[1], k.position[2]},
-                                       {k.rotation[0], k.rotation[1], k.rotation[2], k.rotation[3]}});
-                  }
-                  g_view.bone = BoneId(*m, bone);
-                  for (auto& q : poses) ApplyHandle(g_view.bone, q);
-                  const int width = r.right - 20;
-                  if (poses.size() < 2 || width < 50) {
-                      TextOutW(dc, 10, 50, L"This bone needs at least 2 keys.", 32);
-                  } else {
-                      const double first = poses.front().frame, span = poses.back().frame - first;
-                      g_first = first; g_span = span;
-                      std::vector<std::array<double, 6>> samples(width);
-                      size_t seg = 0;
-                      for (int px = 0; px < width; ++px) {
-                          const double f = first + span * px / (width - 1);
-                          while (seg + 2 < poses.size() && f > poses[seg + 1].frame) ++seg;
-                          const float t = static_cast<float>((f - poses[seg].frame) /
-                                                             (poses[seg + 1].frame - poses[seg].frame));
-                          Pose p;
-                          if (on) {
-                              p = Sample(poses, seg, t);
-                          } else {  // MMD's own curves
-                              const int key = static_cast<int>(index[seg + 1]);
-                              for (int a = 0; a < 3; ++a)
-                                  p.p[a] = poses[seg].p[a] +
-                                           BoneEase(m, a, key, t) * (poses[seg + 1].p[a] - poses[seg].p[a]);
-                              double q0[4], q1[4], q[4];
-                              for (int j = 0; j < 4; ++j) { q0[j] = poses[seg].q[j]; q1[j] = poses[seg + 1].q[j]; }
-                              Slerp(q0, q1, BoneEase(m, 3, key, t), q);
-                              for (int j = 0; j < 4; ++j) p.q[j] = static_cast<float>(q[j]);
-                          }
-                          Values(p, samples[px].data());
-                          for (int c = 3; px && c < 6; ++c) {  // no jumps at +-180
-                              while (samples[px][c] - samples[px - 1][c] > 180) samples[px][c] -= 360;
-                              while (samples[px][c] - samples[px - 1][c] < -180) samples[px][c] += 360;
-                          }
-                      }
-                      const COLORREF colors[3] = {RGB(255, 90, 90), RGB(90, 220, 90), RGB(100, 150, 255)};
-                      const int panelHeight = (r.bottom - 40) / 2;
-                      for (int panel = 0; panel < 2; ++panel) {
-                          const int top = 40 + panel * panelHeight;
-                          double lo = 1e30, hi = -1e30;
-                          for (const auto& s : samples)
-                              for (int c = 0; c < 3; ++c) {
-                                  lo = (std::min)(lo, s[panel * 3 + c]);
-                                  hi = (std::max)(hi, s[panel * 3 + c]);
-                              }
-                          if (hi - lo < 0.001) { lo -= 1; hi += 1; }
-                          const double margin = (hi - lo) * 0.15;
-                          lo -= margin; hi += margin;
-                          if (g_dragKey >= 0) { lo = g_view.lo[panel]; hi = g_view.hi[panel]; }
-                          g_view.lo[panel] = lo; g_view.hi[panel] = hi;
-                          HPEN grey = CreatePen(PS_SOLID, 1, RGB(70, 70, 70));
-                          HGDIOBJ oldPen = SelectObject(dc, grey);
-                          for (const auto& p : poses) {
-                              const int x = 10 + static_cast<int>((p.frame - first) / span * (width - 1));
-                              MoveToEx(dc, x, top + 18, nullptr); LineTo(dc, x, top + panelHeight - 4);
-                          }
-                          for (int c = 0; c < 3; ++c) {
-                              HPEN pen = CreatePen(PS_SOLID, 2, colors[c]);
-                              SelectObject(dc, pen);
-                              for (int px = 0; px < width; ++px) {
-                                  const int y = top + 20 + static_cast<int>(
-                                      (hi - samples[px][panel * 3 + c]) / (hi - lo) * (panelHeight - 28));
-                                  if (px) LineTo(dc, 10 + px, y); else MoveToEx(dc, 10, y, nullptr);
-                              }
-                              SelectObject(dc, grey);
-                              DeleteObject(pen);
-                          }
-                          SelectObject(dc, oldPen);
-                          DeleteObject(grey);
-                          const wchar_t* title = panel ? L"Rotation (red X, green Y, blue Z)"
-                                                       : L"Position (red X, green Y, blue Z)";
-                          TextOutW(dc, 10, top, title, static_cast<int>(wcslen(title)));
-                      }
-                      g_view.poses = poses; g_view.width = width; g_view.panel = panelHeight; g_view.on = on;
-                      DrawHandles(dc);
-                  }
+              std::vector<std::uint32_t> indices;
+              g_keys.clear();
+              if (!m) { TextOutW(dc, 10, 10, L"Click a bone.", 13); return; }
+              const std::string bone = BoneId(*m, m->selectedBone);
+              g_keys = Keys(*m, m->selectedBone, &indices);
+              const bool newBone = bone != g_bone;
+              g_bone = bone;
+              g_on = g_smoothBones.count(bone) != 0;
+              int x = AddButton(dc, 6, 6, 6, g_on ? L"Smooth is ON" : L"Smooth is OFF", g_on, 0);
+              wchar_t name[32] = {};
+              const std::string raw = FixedName(m->boneTable[m->selectedBone].name, sizeof(m->boneTable[0].name));
+              MultiByteToWideChar(932, 0, raw.c_str(), -1, name, 31);
+              TextOutW(dc, x + 6, 9, name, int(wcslen(name)));
+              x = 6;
+              for (int c = 0; c < 6; ++c) x = AddButton(dc, x, 32, c, kNames[c], c == g_channel, kColors[c]);
+              if (g_keys.size() < 2) { TextOutW(dc, 10, 70, L"This bone needs at least 2 keys.", 32); return; }
+              x = r.right - 190;
+              x = AddButton(dc, x, 6, 7, L"Auto", false, 0);
+              x = AddButton(dc, x, 6, 8, L"Flat", false, 0);
+              AddButton(dc, x, 6, 9, L"Sharp", false, 0);
+              const double first = g_keys.front().frame, last = g_keys.back().frame;
+              if (newBone) { g_x0 = first - 2; g_x1 = last + 2; g_sel = g_keys.size() > 2 ? 1 : 0; }
+              if (g_sel >= int(g_keys.size())) g_sel = int(g_keys.size()) - 1;
+              if (!g_drag) FitValues();
+              if (g_plot.right - g_plot.left < 50 || g_plot.bottom - g_plot.top < 40) return;
+
+              HBRUSH graph = CreateSolidBrush(RGB(31, 31, 31));
+              FillRect(dc, &g_plot, graph);
+              DeleteObject(graph);
+              for (int i = 0; i <= 4; ++i) {
+                  const double v = g_y0 + (g_y1 - g_y0) * i / 4;
+                  wchar_t t[24];
+                  swprintf_s(t, g_channel < 3 ? L"%.1f" : L"%.0f", v);
+                  Line(dc, g_plot.left, PY(v), g_plot.right, PY(v), RGB(55, 55, 55));
+                  TextOutW(dc, 4, PY(v) - 7, t, int(wcslen(t)));
               }
-              wchar_t current[96] = {};
-              GetWindowTextW(g_curveButton, current, 96);
-              if (wcscmp(current, label)) SetWindowTextW(g_curveButton, label);
+              double step = 1;
+              while ((g_x1 - g_x0) / step > 10) step *= step == 2 ? 2.5 : 2;
+              for (double f = std::ceil(g_x0 / step) * step; f <= g_x1; f += step) {
+                  wchar_t t[24];
+                  swprintf_s(t, L"%.0f", f);
+                  Line(dc, PX(f), g_plot.top, PX(f), g_plot.bottom, RGB(55, 55, 55));
+                  TextOutW(dc, PX(f) - 6, g_plot.bottom + 3, t, int(wcslen(t)));
+              }
+              const int saved = SaveDC(dc);
+              IntersectClipRect(dc, g_plot.left, g_plot.top, g_plot.right, g_plot.bottom);
+              const int c = g_channel;
+              size_t seg = 0;
+              int lastY = 0;
+              bool started = false;
+              for (int px = g_plot.left; px <= g_plot.right; ++px) {
+                  const double f = g_x0 + (g_x1 - g_x0) * (px - g_plot.left) / (g_plot.right - g_plot.left);
+                  if (f < first || f > last) continue;
+                  while (seg + 2 < g_keys.size() && f > g_keys[seg + 1].frame) ++seg;
+                  double v;
+                  if (g_on) {
+                      v = Value(g_keys, seg, c, f);
+                  } else {  // MMD's own motion
+                      const Key &a = g_keys[seg], &b = g_keys[seg + 1];
+                      const float t = float((f - a.frame) / (b.frame - a.frame));
+                      const int key = int(indices[seg + 1]);
+                      if (c < 3) {
+                          v = a.v[c] + BoneEase(m, c, key, t) * (b.v[c] - a.v[c]);
+                      } else {
+                          double e[3];
+                          float q[4];
+                          InterpolateRotation(q, m->boneKeys[indices[seg]].rotation, m->boneKeys[key].rotation,
+                                              BoneEase(m, 3, key, t), Evaluation::Playback);
+                          ToEuler(q, e);
+                          Continue(a.v + 3, e);
+                          v = e[c - 3];
+                      }
+                  }
+                  const int y = PY(v);
+                  if (started) Line(dc, px - 1, lastY, px, y, kColors[c], 2);
+                  lastY = y;
+                  started = true;
+              }
+              for (size_t i = 0; i < g_keys.size(); ++i) {
+                  const int kx = PX(g_keys[i].frame), ky = PY(g_keys[i].v[c]);
+                  if (g_on && int(i) == g_sel) {
+                      for (int side = -1; side <= 1; side += 2) {
+                          if ((side < 0 && i == 0) || (side > 0 && i + 1 == g_keys.size())) continue;
+                          double hx, hy;
+                          HandlePoint(g_keys, i, c, side, hx, hy);
+                          Line(dc, kx, ky, PX(hx), PY(hy), RGB(245, 166, 35), 2);
+                          Shape(dc, PX(hx), PY(hy), 6, RGB(245, 166, 35), false);
+                      }
+                  }
+                  Shape(dc, kx, ky, 7, int(i) == g_sel ? RGB(255, 255, 255) : RGB(160, 160, 160), true);
+              }
+              RestoreDC(dc, saved);
           }
           static unsigned long long Signature(HWND h) {
               unsigned long long s = 1469598103934665603ULL;
               const auto mix = [&](const void* p, size_t n) {
                   for (size_t i = 0; i < n; ++i) s = (s ^ static_cast<const unsigned char*>(p)[i]) * 1099511628211ULL;
               };
-              RECT r; GetClientRect(h, &r); mix(&r, sizeof(r));
-              mix(&g_edit, sizeof(g_edit));
+              RECT r;
+              GetClientRect(h, &r);
+              mix(&r, sizeof(r));
               if (auto* m = CurrentModel()) {
                   const int bone = m->selectedBone;
-                  const bool on = g_smoothBones.count(BoneId(*m, bone)) != 0;
-                  mix(&m, sizeof(m)); mix(&bone, sizeof(bone)); mix(&on, sizeof(on));
-                  for (auto i : KeyIndices(*m, bone)) {
+                  mix(&m, sizeof(m));
+                  mix(&bone, sizeof(bone));
+                  std::uint32_t i = static_cast<std::uint32_t>(bone);
+                  for (int n = 0; n < 100000; ++n) {
                       const auto& k = m->boneKeys[i];
-                      mix(&k.frame, sizeof(k.frame)); mix(k.interpolation, sizeof(k.interpolation));
-                      mix(k.position, sizeof(k.position)); mix(k.rotation, sizeof(k.rotation));
+                      mix(&k.frame, sizeof(k.frame));
+                      mix(k.interpolation, sizeof(k.interpolation));
+                      mix(k.position, sizeof(k.position));
+                      mix(k.rotation, sizeof(k.rotation));
+                      if (!k.next || m->boneKeys[k.next].frame <= k.frame) break;
+                      i = k.next;
                   }
               }
               return s;
           }
+          // Redraws immediately instead of waiting for the program to get round to it
+          static void Redraw(HWND h) {
+              Render(h);
+              RedrawWindow(h, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+          }
           static void Refresh(HWND h) {
               const auto signature = Signature(h);
               const int frame = g_Block->CurrentFrame();
-              if (signature != g_signature) { g_signature = signature; Render(h); }
-              else if (frame == g_shownFrame) return;
-              g_shownFrame = frame;
-              InvalidateRect(h, nullptr, FALSE);
+              if (signature != g_signature) { g_signature = signature; g_frame = frame; Redraw(h); }
+              else if (frame != g_frame) { g_frame = frame; InvalidateRect(h, nullptr, FALSE); }
           }
-          static void Paint(HWND h, HDC screen) {
-              RECT r; GetClientRect(h, &r);
-              if (g_cacheDc) BitBlt(screen, 0, 0, r.right, r.bottom, g_cacheDc, 0, 0, SRCCOPY);
-              if (g_span > 0 && g_shownFrame >= g_first && g_shownFrame <= g_first + g_span) {
-                  const int x = 10 + static_cast<int>((g_shownFrame - g_first) / g_span * (r.right - 21));
-                  RECT line = {x, 56, x + 1, r.bottom - 4};
-                  FillRect(screen, &line, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-              }
-          }
-          static bool Grab(int mx, int my) {
-              if (!g_view.on || g_span <= 0) return false;
-              int best = 100;  // within 10 pixels
-              g_dragKey = -1;
-              const auto consider = [&](int x, int y, size_t key, int axis, int side) {
-                  const int d = (mx - x) * (mx - x) + (my - y) * (my - y);
-                  if (d < best) { best = d; g_dragKey = static_cast<int>(key); g_dragAxis = axis; g_dragSide = side; }
-              };
-              for (size_t i = 0; i < g_view.poses.size(); ++i) {
-                  for (int a = 0; a < 3; ++a) {
-                      if (!Moves(a)) continue;
-                      const double v = g_view.poses[i].p[a], d = Slope(g_view.poses, i, a) * ArmFrames();
-                      consider(KeyX(i) - kArm, ValueY(0, v - d), i, a, -1);
-                      consider(KeyX(i) + kArm, ValueY(0, v + d), i, a, 1);
-                  }
-                  if (i && i + 1 < g_view.poses.size()) consider(KeyX(i), SpinY(g_view.poses[i].spin), i, 3, 1);
-              }
-              return g_dragKey >= 0;
-          }
-          static std::string DragId() { return g_view.bone + "\t" + std::to_string(g_view.poses[g_dragKey].frame); }
           static void Changed(HWND h) {
-              ++g_edit;
+              g_enabled.clear();
               UpdateBoneFrames(g_Block);  // show the change on the model
-              Refresh(h);
+              Redraw(h);
           }
-          static void Drag(HWND h, int my) {
-              if (g_dragKey < 0 || g_dragKey >= static_cast<int>(g_view.poses.size())) return;
-              Handle& handle = g_handles[DragId()];
-              if (g_dragAxis == 3) {
-                  const int bottom = 40 + 2 * g_view.panel - 8;
-                  const float spin = 3.0f * (bottom - my) / (g_view.panel - 30);
-                  handle.spin = (std::max)(0.0f, (std::min)(3.0f, spin));
-              } else {
-                  const int top = 40;
-                  const double v = g_view.hi[0] - (my - top - 20) * (g_view.hi[0] - g_view.lo[0]) / (g_view.panel - 28);
-                  handle.s[g_dragAxis] = static_cast<float>(
-                      g_dragSide * (v - g_view.poses[g_dragKey].p[g_dragAxis]) / ArmFrames());
-                  handle.mask |= 1u << g_dragAxis;
+          static Handle& Edited() {
+              return g_handles[g_bone + "\t" + std::to_string(std::uint32_t(g_keys[g_sel].frame))];
+          }
+          static void Press(HWND h, int mx, int my) {
+              for (const auto& b : g_buttons) {
+                  if (mx < b.r.left || mx >= b.r.right || my < b.r.top || my >= b.r.bottom) continue;
+                  if (b.id < 6) { g_channel = b.id; Redraw(h); return; }
+                  if (b.id == 6) {
+                      if (!g_smoothBones.erase(g_bone)) g_smoothBones.insert(g_bone);
+                  } else {
+                      if (!g_on || g_sel >= int(g_keys.size())) return;
+                      Handle& e = Edited();
+                      const int c = g_channel;
+                      e.a[c] = e.b[c] = kAuto;
+                      if (b.id == 7) e.l[c] = e.r[c] = kAuto;
+                      if (b.id == 8) e.l[c] = e.r[c] = 0;
+                      if (b.id == 9) {
+                          const auto slope = [&](int i, int j) {
+                              return float((g_keys[j].v[c] - g_keys[i].v[c]) / (g_keys[j].frame - g_keys[i].frame));
+                          };
+                          if (g_sel > 0) e.l[c] = slope(g_sel - 1, g_sel);
+                          if (g_sel + 1 < int(g_keys.size())) e.r[c] = slope(g_sel, g_sel + 1);
+                      }
+                  }
+                  Save();
+                  Changed(h);
+                  return;
               }
+              if (g_keys.size() < 2) return;
+              const auto hit = [&](double f, double v) {
+                  const int dx = mx - PX(f), dy = my - PY(v);
+                  return dx * dx + dy * dy <= 144;
+              };
+              if (g_on && g_sel < int(g_keys.size())) {
+                  for (int side = -1; side <= 1; side += 2) {
+                      if ((side < 0 && g_sel == 0) || (side > 0 && g_sel + 1 == int(g_keys.size()))) continue;
+                      double x, y;
+                      HandlePoint(g_keys, g_sel, g_channel, side, x, y);
+                      if (hit(x, y)) { g_drag = side; SetCapture(h); return; }
+                  }
+              }
+              for (size_t i = 0; i < g_keys.size(); ++i)
+                  if (hit(g_keys[i].frame, g_keys[i].v[g_channel])) { g_sel = int(i); Redraw(h); return; }
+          }
+          static void Drag(HWND h, int mx, int my) {
+              if (!g_drag || g_sel >= int(g_keys.size())) return;
+              const int c = g_channel, other = g_sel + g_drag;
+              if (other < 0 || other >= int(g_keys.size())) return;
+              const double f = g_x0 + (g_x1 - g_x0) * (mx - g_plot.left) / (g_plot.right - g_plot.left);
+              const double v = g_y0 + (g_y1 - g_y0) * (g_plot.bottom - my) / (g_plot.bottom - g_plot.top);
+              const double gap = std::fabs(g_keys[other].frame - g_keys[g_sel].frame);
+              double len = g_drag * (f - g_keys[g_sel].frame);
+              len = len < 0.5 ? 0.5 : (len > gap ? gap : len);
+              const float speed = float((v - g_keys[g_sel].v[c]) / (g_drag * len));
+              Handle& e = Edited();
+              const bool broken = e.l[c] != e.r[c];  // a Sharp corner keeps its sides apart
+              if (g_drag < 0) { e.a[c] = float(len); e.l[c] = speed; if (!broken) e.r[c] = speed; }
+              else { e.b[c] = float(len); e.r[c] = speed; if (!broken) e.l[c] = speed; }
               Changed(h);
           }
-          static LRESULT CALLBACK CurveProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+          static LRESULT CALLBACK GraphProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+              const int mx = static_cast<short>(LOWORD(l)), my = static_cast<short>(HIWORD(l));
               switch (msg) {
               case WM_SIZE:  // no work while minimized
                   if (w == SIZE_MINIMIZED) KillTimer(h, 1);
-                  else if (g_curveButton) { g_signature = 0; SetTimer(h, 1, 200, nullptr); }
+                  else if (g_wnd) { g_signature = 0; SetTimer(h, 1, 200, nullptr); Refresh(h); }
                   return 0;
-              case WM_TIMER: g_enabled.clear(); Refresh(h); return 0;
+              case WM_TIMER: g_enabled.clear(); if (!g_drag) Refresh(h); return 0;
               case WM_ERASEBKGND: return 1;
-              case WM_LBUTTONDOWN:
-                  if (Grab(static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l)))) SetCapture(h);
-                  return 0;
-              case WM_MOUSEMOVE:
-                  if (g_dragKey >= 0 && (w & MK_LBUTTON)) Drag(h, static_cast<short>(HIWORD(l)));
-                  return 0;
-              case WM_LBUTTONUP:
-                  if (g_dragKey >= 0) { ReleaseCapture(); g_dragKey = -1; SaveHandles(); ++g_edit; Refresh(h); }
-                  return 0;
-              case WM_CAPTURECHANGED: g_dragKey = -1; return 0;
-              case WM_RBUTTONUP:
-                  if (Grab(static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l)))) {
-                      g_handles.erase(DragId());
-                      g_dragKey = -1;
-                      SaveHandles();
-                      Changed(h);
-                  }
-                  return 0;
               case WM_PAINT: {
                   PAINTSTRUCT ps;
-                  Paint(h, BeginPaint(h, &ps));
+                  HDC dc = BeginPaint(h, &ps);
+                  RECT r;
+                  GetClientRect(h, &r);
+                  if (g_dc) BitBlt(dc, 0, 0, r.right, r.bottom, g_dc, 0, 0, SRCCOPY);
+                  if (g_keys.size() > 1 && g_frame >= g_x0 && g_frame <= g_x1)
+                      Line(dc, PX(g_frame), g_plot.top, PX(g_frame), g_plot.bottom, RGB(74, 144, 255), 2);
                   EndPaint(h, &ps);
                   return 0;
               }
-              case WM_COMMAND:
-                  if (reinterpret_cast<HWND>(l) == g_curveButton) {
-                      if (auto* m = CurrentModel()) {
-                          const std::string id = BoneId(*m, m->selectedBone);
-                          if (!g_smoothBones.erase(id)) g_smoothBones.insert(id);
-                          SaveSmoothBones();
-                          g_enabled.clear();
-                          Changed(h);
-                      }
-                      SetFocus(GetWindow(h, GW_OWNER));
-                  }
+              case WM_LBUTTONDOWN: Refresh(h); Press(h, mx, my); return 0;
+              case WM_MOUSEMOVE: if (g_drag && (w & MK_LBUTTON)) Drag(h, mx, my); return 0;
+              case WM_LBUTTONUP:
+                  if (g_drag) { g_drag = 0; ReleaseCapture(); Save(); Redraw(h); }
                   return 0;
-              case WM_CLOSE: KillTimer(h, 1); ShowWindow(h, SW_HIDE); return 0;  // costs nothing while hidden
+              case WM_CAPTURECHANGED: g_drag = 0; return 0;
+              case WM_MOUSEWHEEL: {  // zoom the frames around the pointer
+                  POINT p = {mx, my};
+                  ScreenToClient(h, &p);
+                  const double width = g_plot.right - g_plot.left;
+                  if (width <= 0) return 0;
+                  const double at = g_x0 + (g_x1 - g_x0) * (p.x - g_plot.left) / width;
+                  const double k = GET_WHEEL_DELTA_WPARAM(w) > 0 ? 0.8 : 1.25;
+                  if ((g_x1 - g_x0) * k < 4) return 0;
+                  g_x0 = at + (g_x0 - at) * k;
+                  g_x1 = at + (g_x1 - at) * k;
+                  Redraw(h);
+                  return 0;
+              }
+              case WM_CLOSE: KillTimer(h, 1); ShowWindow(h, SW_HIDE); return 0;
               }
               return DefWindowProcW(h, msg, w, l);
           }
-          static void OpenCurveWindow(HWND owner) {
-              if (!g_curveWnd) {
+          static void OpenGraph(HWND owner) {
+              if (!g_wnd) {
                   WNDCLASSW wc = {};
-                  wc.lpfnWndProc = CurveProc;
+                  wc.lpfnWndProc = GraphProc;
                   wc.hInstance = GetModuleHandleW(nullptr);
                   wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
-                  wc.lpszClassName = L"SmoothCurves";
+                  wc.lpszClassName = L"SmoothGraph";
                   RegisterClassW(&wc);
-                  g_curveWnd = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, L"Smooth curves",
-                                               WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_THICKFRAME | WS_CLIPCHILDREN,
-                                               80, 80, 380, 280, owner, nullptr, wc.hInstance, nullptr);
-                  if (!g_curveWnd) return;
-                  g_curveButton = CreateWindowExW(0, L"BUTTON", L"Select a bone", WS_CHILD | WS_VISIBLE,
-                                                  10, 6, 230, 26, g_curveWnd, nullptr, wc.hInstance, nullptr);
+                  g_wnd = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, L"Graph editor",
+                                          WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_THICKFRAME,
+                                          80, 80, 560, 380, owner, nullptr, wc.hInstance, nullptr);
+                  if (!g_wnd) return;
               }
-              ShowWindow(g_curveWnd, SW_SHOWNOACTIVATE);
+              ShowWindow(g_wnd, IsIconic(g_wnd) ? SW_RESTORE : SW_SHOW);
               g_signature = 0;
-              Refresh(g_curveWnd);
-              SetTimer(g_curveWnd, 1, 200, nullptr);
+              Refresh(g_wnd);
+              SetTimer(g_wnd, 1, 200, nullptr);
           }
           static LRESULT CALLBACK MenuProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
-              if (msg == WM_COMMAND && !l && LOWORD(w) == 0x7A11) { OpenCurveWindow(h); return 0; }
+              if (msg == WM_COMMAND && !l && LOWORD(w) == 0x7A11) { OpenGraph(h); return 0; }
               return DefSubclassProc(h, msg, w, l);
           }
           static void EnsureCurveWindow() {
@@ -513,17 +529,38 @@ jobs:
               HWND main = static_cast<HWND>(g_Block->MainWindow());
               if (!main || !GetMenu(main)) return;
               done = true;
-              LoadSmoothBones();
-              LoadHandles();
+              Load();
               HMENU sub = CreatePopupMenu();
-              AppendMenuW(sub, MF_STRING, 0x7A11, L"Curve window");
+              AppendMenuW(sub, MF_STRING, 0x7A11, L"Graph editor");
               AppendMenuW(GetMenu(main), MF_POPUP, reinterpret_cast<UINT_PTR>(sub), L"Smooth");
               DrawMenuBar(main);
               SetWindowSubclass(main, MenuProc, 1, 0);
-              OpenCurveWindow(main);
+              OpenGraph(main);
+          }
+
+          // ---- playback ----
+          static bool SmoothBone(mdl::ModelRecord& model, int boneIndex, std::uint32_t keyIndex, double frame, bool move) {
+              if (g_smoothBones.empty()) return false;
+              auto& bone = model.boneTable[boneIndex];
+              auto found = g_enabled.find(&bone);
+              if (found == g_enabled.end())
+                  found = g_enabled.emplace(&bone, g_smoothBones.count(BoneId(model, boneIndex)) != 0).first;
+              if (!found->second) return false;
+              const auto keys = Keys(model, boneIndex, nullptr);
+              const double end = model.boneKeys[keyIndex].frame;
+              size_t i = 0;
+              while (i + 1 < keys.size() && keys[i + 1].frame < end) ++i;
+              if (i + 1 >= keys.size()) return false;
+              double e[3];
+              for (int c = 0; c < 3; ++c) e[c] = Value(keys, i, c + 3, frame);
+              ToQuat(e, bone.rotQuat);
+              if (move)
+                  for (int c = 0; c < 3; ++c) bone.trans[c] = float(Value(keys, i, c, frame));
+              return true;
           }
 
           """
+          from pathlib import Path
           p = Path("src/model/model_keyframe.cpp")
           s = p.read_text(encoding="utf-8")
 
@@ -532,53 +569,20 @@ jobs:
               assert s.count(old) == 1, "source changed: " + old
               s = s.replace(old, new)
 
-          once("void EvaluateBone(", SMOOTH_UI + r"""// Smooth mode (Caps Lock): one curve through the keys around this segment
-          static bool SmoothBone(mdl::ModelRecord& model, int boneIndex, std::uint32_t keyIndex,
-                                 float t, bool move) {
-              if (g_smoothBones.empty()) return false;
-              const void* id = &model.boneTable[boneIndex];
-              auto found = g_enabled.find(id);
-              if (found == g_enabled.end())
-                  found = g_enabled.emplace(id, g_smoothBones.count(BoneId(model, boneIndex)) != 0).first;
-              if (!found->second) return false;
-              const auto& key = model.boneKeys[keyIndex];
-              const auto& prev = model.boneKeys[key.previous];
-              std::vector<Pose> k;
-              const auto add = [&](const auto& b) {
-                  k.push_back({b.frame, {b.position[0], b.position[1], b.position[2]},
-                               {b.rotation[0], b.rotation[1], b.rotation[2], b.rotation[3]}});
-              };
-              if (prev.frame > 0) add(model.boneKeys[prev.previous]);
-              const size_t at = k.size();
-              add(prev);
-              add(key);
-              if (key.next) add(model.boneKeys[key.next]);
-              if (!g_handles.empty()) {
-                  const std::string name = BoneId(model, boneIndex);
-                  for (auto& q : k) ApplyHandle(name, q);
-              }
-              const Pose pose = Sample(k, at, t);
-              auto& bone = model.boneTable[boneIndex];
-              for (int i = 0; i < 4; ++i) bone.rotQuat[i] = pose.q[i];
-              if (move)
-                  for (int i = 0; i < 3; ++i) bone.trans[i] = pose.p[i];
-              return true;
-          }
-
-          void EvaluateBone(""")
-
-          once("    InterpolateRotation(bone.rotQuat, rotation, key.rotation,",
-               """    if (position == previous.position &&
-                  SmoothBone(model, boneIndex, keyIndex, t, SupportsTranslation(bone)))
-                  return;
-              InterpolateRotation(bone.rotQuat, rotation, key.rotation,""")
-
+          once("void EvaluateBone(", UI + "void EvaluateBone(")
           once("    auto& bone = model.boneTable[boneIndex];\n    const auto& key = model.boneKeys[keyIndex];\n    const auto* binding",
                "    EnsureCurveWindow();\n    auto& bone = model.boneTable[boneIndex];\n    const auto& key = model.boneKeys[keyIndex];\n    const auto* binding")
-
-          once("namespace mikudancestudio {", '#include <algorithm>\n#include <array>\n#include <cmath>\n#include <fstream>\n#include <map>\n#include <sstream>\n#include "mikudancestudio/ported_funcs.hpp"\n#include <set>\n#include <string>\n#include <unordered_map>\n#include <commctrl.h>\n#pragma comment(lib, "comctl32.lib")\n#include <vector>\n#include "mikudancestudio/mmd_app.hpp"\n#include "smooth_curve.h"\n\nnamespace mikudancestudio {')
+          once("    InterpolateRotation(bone.rotQuat, rotation, key.rotation,",
+               """    if (position == previous.position &&
+                  SmoothBone(model, boneIndex, keyIndex, frame, SupportsTranslation(bone)))
+                  return;
+              InterpolateRotation(bone.rotQuat, rotation, key.rotation,""")
+          includes = ["algorithm", "cmath", "fstream", "map", "set", "sstream", "string", "unordered_map", "vector", "commctrl.h"]
+          head = "".join("#include <%s>\n" % i for i in includes)
+          head += '#pragma comment(lib, "comctl32.lib")\n#include "mikudancestudio/mmd_app.hpp"\n#include "mikudancestudio/ported_funcs.hpp"\n#include "smooth_math.h"\n\n'
+          once("namespace mikudancestudio {", head + "namespace mikudancestudio {")
           p.write_text(s, encoding="utf-8")
-          Path("src/model/smooth_curve.h").write_text(SMOOTH, encoding="utf-8")
+          Path("src/model/smooth_math.h").write_text(MATH, encoding="utf-8")
       - name: Get libraries
         run: |
           python -m pip install conan==2.27.1
