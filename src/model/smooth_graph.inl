@@ -122,6 +122,8 @@ struct Edit {
     std::vector<mdl::BoneKey> original;
     HandleMap handles;
     std::set<std::uint32_t> selected;
+    float position[3] = {}, rotation[4] = {};  // the bone's pose before the edit
+    unsigned char moved = 0;
 };
 static Edit g_edit;
 
@@ -371,6 +373,8 @@ static unsigned long long Signature(HWND h) {
 }
 // Redraws immediately instead of waiting for the program to get round to it
 static void Redraw(HWND h) {
+    // The 3D view only redraws after it has been told something happened
+    if (g_Block) g_Block->MessageSeen() = 1;
     Render(h);
     RedrawWindow(h, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 }
@@ -382,9 +386,24 @@ static void Refresh(HWND h) {
 }
 
 // ---- editing ----
-static void Changed(HWND h) {
+// Puts the current bone where its curves say, at the current frame, the same way the
+// bone manipulation window does. Other bones keep any pose not keyed yet.
+static void ShowPose() {
     g_enabled.clear();
-    UpdateBoneFrames(g_Block);  // show the change on the model
+    auto* m = CurrentModel();
+    if (!m || g_Block->PlaybackActive() || g_Block->CameraMode()) return;
+    const int bone = m->selectedBone;
+    if (SupportsTranslation(m->boneTable[bone])) {
+        const auto frame = std::uint32_t(g_Block->CurrentFrame());
+        auto cursor = std::uint32_t(bone);
+        AdvanceTrack(m->boneKeys, cursor, frame);
+        EvaluateBone(*m, bone, cursor, frame, g_Block->PlaybackPhysicsMode(), Evaluation::Seek);
+        if (m->bonePhysicsState) m->bonePhysicsState[bone] = 0;
+    }
+    PostViewRefresh(g_Block);  // the numbers in the bone window
+}
+static void Changed(HWND h) {
+    ShowPose();
     Redraw(h);
 }
 static bool CanEdit() {
@@ -404,6 +423,10 @@ static bool BeginEdit() {
     for (const auto slot : g_slots) g_edit.original.push_back(m->boneKeys[slot]);
     g_edit.handles = BoneHandles(g_bone);
     g_edit.selected = g_selected;
+    const auto& pose = m->boneTable[g_edit.bone];
+    memcpy(g_edit.position, pose.trans, sizeof g_edit.position);
+    memcpy(g_edit.rotation, pose.rotQuat, sizeof g_edit.rotation);
+    g_edit.moved = m->bonePhysicsState ? m->bonePhysicsState[g_edit.bone] : 0;
     return true;
 }
 static void RestoreEdit() {
@@ -411,8 +434,15 @@ static void RestoreEdit() {
     SetBoneHandles(g_bone, g_edit.handles);
     g_selected = g_edit.selected;
 }
+static void RestoreEditPose() {
+    auto& pose = g_edit.model->boneTable[g_edit.bone];
+    memcpy(pose.trans, g_edit.position, sizeof g_edit.position);
+    memcpy(pose.rotQuat, g_edit.rotation, sizeof g_edit.rotation);
+    if (g_edit.model->bonePhysicsState) g_edit.model->bonePhysicsState[g_edit.bone] = g_edit.moved;
+    PostViewRefresh(g_Block);
+}
 static void CancelEdit(HWND h) {
-    if (EditStillValid()) { RestoreEdit(); Changed(h); }
+    if (EditStillValid()) { RestoreEdit(); g_enabled.clear(); RestoreEditPose(); PanelPaint(g_Block); }
     g_edit = Edit();
     g_op = Op::None;
     if (GetCapture() == h) ReleaseCapture();
@@ -436,7 +466,7 @@ static void CommitEdit(HWND h) {
     if (changed) {
         RestoreEdit();
         g_enabled.clear();
-        UpdateBoneFrames(g_Block);
+        RestoreEditPose();  // so undo brings back the pose from before the edit
         SnapshotBoneKeys(*m, g_Block->CurrentFrame(), g_edit.slots, static_cast<HWND>(g_Block->MainWindow()));
         g_history[std::make_pair(static_cast<const mdl::ModelRecord*>(m), int(m->UndoCursor()))] =
             {g_bone, g_edit.handles, handles};
@@ -452,6 +482,9 @@ static void CommitEdit(HWND h) {
         Save();
         Changed(h);
         PanelPaint(g_Block);
+    } else {
+        g_enabled.clear();
+        RestoreEditPose();
     }
     g_edit = Edit();
     Redraw(h);
@@ -517,6 +550,7 @@ static void Transform(HWND h, double px, double py, double sx, double sy, double
         key.next = i + 1 < count ? order[i + 1].second : 0;
     }
     Changed(h);
+    PanelPaint(g_Block);  // timeline diamonds follow while dragging
 }
 static void Modal(HWND h) {
     const double unitX = (g_x1 - g_x0) / (g_plot.right - g_plot.left);
@@ -612,7 +646,9 @@ static void DragHandle(HWND h) {
 static void History(HWND h, int button) {
     if (g_Block->PlaybackActive()) return;
     editor::ApplyHistory(*g_Block, static_cast<HWND>(g_Block->MainWindow()), button, editor::HistorySource::Shortcut);
-    Changed(h);
+    g_enabled.clear();
+    PostViewRefresh(g_Block);  // undo / redo already set the pose
+    Redraw(h);
 }
 static void TypeMenu(HWND h) {
     HMENU menu = CreatePopupMenu();
@@ -632,6 +668,7 @@ static void Scrub(HWND h, int mx) {
     const int frame = at < 0 ? 0 : int(at + 0.5);
     if (frame == g_Block->CurrentFrame()) return;
     JumpToFrame(*g_Block, frame);
+    g_Block->MessageSeen() = 1;
     g_enabled.clear();
     g_frame = frame;
     RedrawWindow(h, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
@@ -882,6 +919,7 @@ static void OpenGraph(HWND owner) {
 }
 static LRESULT CALLBACK MenuProc(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
     if (msg == WM_COMMAND && !l && LOWORD(w) == 0x7A11) { OpenGraph(h); return 0; }
+    if (msg == WM_TIMER && w == 0x7A12) { if (g_Block) SmoothRuler(*g_Block); return 0; }
     return DefSubclassProc(h, msg, w, l);
 }
 static void EnsureCurveWindow() {
@@ -897,6 +935,7 @@ static void EnsureCurveWindow() {
     AppendMenuW(GetMenu(main), MF_POPUP, reinterpret_cast<UINT_PTR>(sub), L"Smooth");
     DrawMenuBar(main);
     SetWindowSubclass(main, MenuProc, 1, 0);
+    SetTimer(main, 0x7A12, 15, nullptr);  // dragging the frame numbers
     OpenGraph(main);
 }
 
