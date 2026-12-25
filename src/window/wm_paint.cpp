@@ -145,6 +145,7 @@ void HandleWindowPaint(MMDApp* app) {
     const int boneDy = BoneDockDy(app, rc.bottom);
     const int modelDx = ModelDockDx(app, rc.right);
     const int modelDy = ModelDockDy(app, rc.bottom);
+    const int faceDy = FaceDockDy(app, rc.bottom);
 
     if (en) {
         Lbl(app, "Interpolation curve", hdc, 12, 60, rc.bottom - 155);
@@ -182,6 +183,7 @@ void HandleWindowPaint(MMDApp* app) {
     // like the original (each active panel reserves its width).
     const BottomPanelLayout panelLayout = ComputeBottomPanelLayout(app);
     int panelShift = panelLayout.leading;
+    const int faceX = FaceDocked(app) ? FaceDockShift(rc.right) : panelShift;
     if (app->CameraMode() != 0) {
         if (app->PanelExpanded(UiPanel::Camera) != 0) {
             if (en) {
@@ -271,29 +273,29 @@ void HandleWindowPaint(MMDApp* app) {
     } else if (app->PanelExpanded(UiPanel::Morph) != 0) {
         // facial panel
         if (en) {
-            Lbl(app, "facial manipulation", hdc, 12, 683 - panelShift, rc.bottom - 155);
-            Lbl(app, "eyes", hdc, 12, 606 - panelShift, rc.bottom - 137);
-            Lbl(app, "brow", hdc, 12, 606 - panelShift, rc.bottom - 67);
-            Lbl(app, "mouth", hdc, 12, 736 - panelShift, rc.bottom - 137);
-            Lbl(app, "other", hdc, 12, 736 - panelShift, rc.bottom - 67);
+            Lbl(app, "facial manipulation", hdc, 12, 683 - faceX, rc.bottom + faceDy - 155);
+            Lbl(app, "eyes", hdc, 12, 606 - faceX, rc.bottom + faceDy - 137);
+            Lbl(app, "brow", hdc, 12, 606 - faceX, rc.bottom + faceDy - 67);
+            Lbl(app, "mouth", hdc, 12, 736 - faceX, rc.bottom + faceDy - 137);
+            Lbl(app, "other", hdc, 12, 736 - faceX, rc.bottom + faceDy - 67);
         } else {
-            Lbl(app, kJpLblFacialManip, hdc, 12, 703 - panelShift, rc.bottom - 155);
-            Lbl(app, kJpLblMe2, hdc, 12, 606 - panelShift, rc.bottom - 137);
-            Lbl(app, kJpLblMayu, hdc, 12, 606 - panelShift, rc.bottom - 67);
-            Lbl(app, kJpLblLip, hdc, 12, 736 - panelShift, rc.bottom - 137);
-            Lbl(app, kJpLblSonota, hdc, 12, 736 - panelShift, rc.bottom - 67);
+            Lbl(app, kJpLblFacialManip, hdc, 12, 703 - faceX, rc.bottom + faceDy - 155);
+            Lbl(app, kJpLblMe2, hdc, 12, 606 - faceX, rc.bottom + faceDy - 137);
+            Lbl(app, kJpLblMayu, hdc, 12, 606 - faceX, rc.bottom + faceDy - 67);
+            Lbl(app, kJpLblLip, hdc, 12, 736 - faceX, rc.bottom + faceDy - 137);
+            Lbl(app, kJpLblSonota, hdc, 12, 736 - faceX, rc.bottom + faceDy - 67);
         }
     } else {
         if (en) {
-            Lbl(app, "f", hdc, 12, 602 - panelShift, rc.bottom - 130);
-            Lbl(app, "a", hdc, 12, 601 - panelShift, rc.bottom - 110);
-            Lbl(app, "c", hdc, 12, 601 - panelShift, rc.bottom - 90);
-            Lbl(app, "e", hdc, 12, 601 - panelShift, rc.bottom - 70);
+            Lbl(app, "f", hdc, 12, 602 - faceX, rc.bottom + faceDy - 130);
+            Lbl(app, "a", hdc, 12, 601 - faceX, rc.bottom + faceDy - 110);
+            Lbl(app, "c", hdc, 12, 601 - faceX, rc.bottom + faceDy - 90);
+            Lbl(app, "e", hdc, 12, 601 - faceX, rc.bottom + faceDy - 70);
         } else {
-            Lbl(app, kJpLblHyou, hdc, 12, 599 - panelShift, rc.bottom - 130);
-            Lbl(app, kJpLblJou, hdc, 12, 599 - panelShift, rc.bottom - 110);
-            Lbl(app, kJpLblSou, hdc, 12, 599 - panelShift, rc.bottom - 90);
-            Lbl(app, kJpLblSaku, hdc, 12, 599 - panelShift, rc.bottom - 70);
+            Lbl(app, kJpLblHyou, hdc, 12, 599 - faceX, rc.bottom + faceDy - 130);
+            Lbl(app, kJpLblJou, hdc, 12, 599 - faceX, rc.bottom + faceDy - 110);
+            Lbl(app, kJpLblSou, hdc, 12, 599 - faceX, rc.bottom + faceDy - 90);
+            Lbl(app, kJpLblSaku, hdc, 12, 599 - faceX, rc.bottom + faceDy - 70);
         }
     }
     panelShift = panelLayout.afterLightOrFace;

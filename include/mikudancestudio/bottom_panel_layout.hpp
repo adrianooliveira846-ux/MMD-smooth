@@ -9,7 +9,7 @@ namespace mikudancestudio {
 // Horizontal-collapse state shared by the bottom-panel background and its
 // GDI labels. The original advances the offset only for collapsed panels.
 // Right dock (one window): bone or camera panel on top, model panel below.
-constexpr int kBoneDockWidth = 200;
+constexpr int kBoneDockWidth = 275;
 
 inline int BoneDockWidth(const MMDApp* app) {
     const bool docked = app->state.floatingWindow == nullptr && app->state.fullscreenMode == 0;
@@ -19,17 +19,27 @@ inline int BoneDockWidth(const MMDApp* app) {
 // Add these to a control's old bottom-strip position to get its place in the dock.
 // Bone/camera box: old corner (359+2, bottom-157), now at y 27.
 inline int BoneDockDx(const MMDApp* app, int clientRight) {
-    return BoneDockWidth(app) != 0 ? clientRight - kBoneDockWidth - 359 : 0;
+    return BoneDockWidth(app) != 0 ? clientRight - 598 : 0;
 }
 inline int BoneDockDy(const MMDApp* app, int clientBottom) {
     return BoneDockWidth(app) != 0 ? 184 - clientBottom : 0;
 }
 // Model box: old corner (218, bottom-157), now centred at y 185.
 inline int ModelDockDx(const MMDApp* app, int clientRight) {
-    return BoneDockWidth(app) != 0 ? clientRight - 388 : 0;
+    return BoneDockWidth(app) != 0 ? clientRight - 425 : 0;
 }
 inline int ModelDockDy(const MMDApp* app, int clientBottom) {
     return BoneDockWidth(app) != 0 ? 342 - clientBottom : 0;
+}
+
+// Face box (model mode): old left edge 596-leading, old top bottom-157, now y 343.
+// Controls and labels are placed at "x - shift".
+inline bool FaceDocked(const MMDApp* app) {
+    return app->CameraMode() == 0 && BoneDockWidth(app) != 0;
+}
+inline int FaceDockShift(int clientRight) { return 868 - clientRight; }
+inline int FaceDockDy(const MMDApp* app, int clientBottom) {
+    return FaceDocked(app) ? 500 - clientBottom : 0;
 }
 
 struct BottomPanelLayout {
@@ -76,6 +86,8 @@ inline BottomPanelLayout ComputeBottomPanelLayout(const MMDApp* app) {
         result.final += 178;
     if (!camera)
         result.final += 13;
+    if (FaceDocked(app))
+        result.final = 663; // view/play sit next to the curve panel
     return result;
 }
 

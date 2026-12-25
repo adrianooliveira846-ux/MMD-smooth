@@ -150,6 +150,8 @@ void PaintTimelinePanelBackground(HDC hdc) {
             FillPanelBottom(hdc, 0x1F3 - xOff, bottom - 157, 0x205 - xOff, bottom - 3, colE, colF,
                             1); // 0x42D1D5
         }
+    } else if (BoneDockWidth(app) != 0) {
+        // face box is drawn by PaintBoneDockBox
     } else if (app->PanelExpanded(UiPanel::Morph) != 0) { // 0x2FD
         FillPanelBottom(hdc, 0x254 - xOff, bottom - 157, 0x361 - xOff, bottom - 3, colE, colF,
                         1); // 0x42D1FF
@@ -247,9 +249,16 @@ void PaintBoneDockBox(HDC hdc) {
     GetClientRect(app->MainWindow(), &rc);
     const int left = rc.right - kBoneDockWidth + 2;
     const bool open = app->PanelExpanded(app->CameraMode() != 0 ? UiPanel::Camera : UiPanel::Bone) != 0;
-    FillPanelBottom(hdc, left, 27, left + 197, open ? 181 : 45, app->ThemeColorAt(10),
+    FillPanelBottom(hdc, left, 27, left + kBoneDockWidth - 3, open ? 181 : 45, app->ThemeColorAt(10),
                     app->ThemeColorAt(11), 1);
-    FillPanelBottom(hdc, left, 185, left + 197, 339, app->ThemeColorAt(8), app->ThemeColorAt(9), 1);
+    const int width = kBoneDockWidth - 3;
+    FillPanelBottom(hdc, left, 185, left + width, 339, app->ThemeColorAt(8), app->ThemeColorAt(9), 1);
+    if (app->CameraMode() == 0) {
+        const bool face = app->PanelExpanded(UiPanel::Morph) != 0;
+        const int x = 596 - FaceDockShift(rc.right);
+        FillPanelBottom(hdc, x, 343, x + (face ? 269 : 18), 497, app->ThemeColorAt(12),
+                        app->ThemeColorAt(13), 1);
+    }
 }
 
 void PaintViewportStatus(HDC hdc) {

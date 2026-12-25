@@ -263,32 +263,34 @@ void HandleWindowSize(MMDApp* app) {
     std::int32_t bandXBase2 = cameraMode != 0 ? bandXBase - 180 : bandXBase + 53; // 0x44445D
     if (cameraMode == 0 && BoneDockWidth(app) != 0)
         bandXBase2 = 378; // bone and model boxes are in the dock
-    MoveCtrl(hwnd, panel::kExpandMorphPanelButton, 598 - bandXBase2, bottom - 155, 14, 14);
-    MoveCtrl(hwnd, panel::kCollapseMorphPanelButton, 598 - bandXBase2, bottom - 155, 14, 14);
-    MoveCtrl(hwnd, panel::kMorphCombo1, 618 - bandXBase2, bottom - 120, 92, 500);
-    MoveCtrl(hwnd, panel::kMorphPreviousButton1, 602 - bandXBase2, bottom - 121, 16, 22);
-    MoveCtrl(hwnd, panel::kMorphNextButton1, 710 - bandXBase2, bottom - 121, 16, 22);
-    MoveCtrl(hwnd, panel::kMorphSlider1, 597 - bandXBase2, bottom - 100, 135, 25);
-    MoveCtrl(hwnd, panel::kMorphEdit1, 642 - bandXBase2, bottom - 138, 28, 14);
-    MoveCtrl(hwnd, panel::kMorphCombo0, 618 - bandXBase2, bottom - 50, 92, 500);
-    MoveCtrl(hwnd, panel::kMorphPreviousButton0, 602 - bandXBase2, bottom - 51, 16, 22);
-    MoveCtrl(hwnd, panel::kMorphNextButton0, 710 - bandXBase2, bottom - 51, 16, 22);
-    MoveCtrl(hwnd, panel::kMorphSlider0, 597 - bandXBase2, bottom - 30, 135, 25);
-    MoveCtrl(hwnd, panel::kMorphEdit0, 642 - bandXBase2, bottom - 68, 28, 14);
-    MoveCtrl(hwnd, panel::kMorphCombo2, 749 - bandXBase2, bottom - 120, 92, 500);
-    MoveCtrl(hwnd, panel::kMorphPreviousButton2, 733 - bandXBase2, bottom - 121, 16, 22);
-    MoveCtrl(hwnd, panel::kMorphNextButton2, 841 - bandXBase2, bottom - 121, 16, 22);
-    MoveCtrl(hwnd, panel::kMorphSlider2, 729 - bandXBase2, bottom - 100, 135, 25);
-    MoveCtrl(hwnd, panel::kMorphEdit2, 773 - bandXBase2, bottom - 138, 28, 14);
-    MoveCtrl(hwnd, panel::kMorphCombo3, 749 - bandXBase2, bottom - 50, 92, 500);
-    MoveCtrl(hwnd, panel::kMorphPreviousButton3, 733 - bandXBase2, bottom - 51, 16, 22);
-    MoveCtrl(hwnd, panel::kMorphNextButton3, 841 - bandXBase2, bottom - 51, 16, 22);
-    MoveCtrl(hwnd, panel::kMorphSlider3, 729 - bandXBase2, bottom - 30, 135, 25);
-    MoveCtrl(hwnd, panel::kMorphEdit3, 773 - bandXBase2, bottom - 68, 28, 14);
-    MoveCtrl(hwnd, panel::kRegisterMorphButton1, 675 - bandXBase2, bottom - 141, 50, 19);
-    MoveCtrl(hwnd, panel::kRegisterMorphButton0, 675 - bandXBase2, bottom - 71, 50, 19);
-    MoveCtrl(hwnd, panel::kRegisterMorphButton3, 807 - bandXBase2, bottom - 71, 50, 19);
-    MoveCtrl(hwnd, panel::kRegisterMorphButton2, 807 - bandXBase2, bottom - 141, 50, 19);
+    const int faceX = FaceDocked(app) ? FaceDockShift(cb.right) : bandXBase2;
+    const int faceDy = FaceDockDy(app, cb.bottom);
+    MoveCtrl(hwnd, panel::kExpandMorphPanelButton, 598 - faceX, bottom + faceDy - 155, 14, 14);
+    MoveCtrl(hwnd, panel::kCollapseMorphPanelButton, 598 - faceX, bottom + faceDy - 155, 14, 14);
+    MoveCtrl(hwnd, panel::kMorphCombo1, 618 - faceX, bottom + faceDy - 120, 92, 500);
+    MoveCtrl(hwnd, panel::kMorphPreviousButton1, 602 - faceX, bottom + faceDy - 121, 16, 22);
+    MoveCtrl(hwnd, panel::kMorphNextButton1, 710 - faceX, bottom + faceDy - 121, 16, 22);
+    MoveCtrl(hwnd, panel::kMorphSlider1, 597 - faceX, bottom + faceDy - 100, 135, 25);
+    MoveCtrl(hwnd, panel::kMorphEdit1, 642 - faceX, bottom + faceDy - 138, 28, 14);
+    MoveCtrl(hwnd, panel::kMorphCombo0, 618 - faceX, bottom + faceDy - 50, 92, 500);
+    MoveCtrl(hwnd, panel::kMorphPreviousButton0, 602 - faceX, bottom + faceDy - 51, 16, 22);
+    MoveCtrl(hwnd, panel::kMorphNextButton0, 710 - faceX, bottom + faceDy - 51, 16, 22);
+    MoveCtrl(hwnd, panel::kMorphSlider0, 597 - faceX, bottom + faceDy - 30, 135, 25);
+    MoveCtrl(hwnd, panel::kMorphEdit0, 642 - faceX, bottom + faceDy - 68, 28, 14);
+    MoveCtrl(hwnd, panel::kMorphCombo2, 749 - faceX, bottom + faceDy - 120, 92, 500);
+    MoveCtrl(hwnd, panel::kMorphPreviousButton2, 733 - faceX, bottom + faceDy - 121, 16, 22);
+    MoveCtrl(hwnd, panel::kMorphNextButton2, 841 - faceX, bottom + faceDy - 121, 16, 22);
+    MoveCtrl(hwnd, panel::kMorphSlider2, 729 - faceX, bottom + faceDy - 100, 135, 25);
+    MoveCtrl(hwnd, panel::kMorphEdit2, 773 - faceX, bottom + faceDy - 138, 28, 14);
+    MoveCtrl(hwnd, panel::kMorphCombo3, 749 - faceX, bottom + faceDy - 50, 92, 500);
+    MoveCtrl(hwnd, panel::kMorphPreviousButton3, 733 - faceX, bottom + faceDy - 51, 16, 22);
+    MoveCtrl(hwnd, panel::kMorphNextButton3, 841 - faceX, bottom + faceDy - 51, 16, 22);
+    MoveCtrl(hwnd, panel::kMorphSlider3, 729 - faceX, bottom + faceDy - 30, 135, 25);
+    MoveCtrl(hwnd, panel::kMorphEdit3, 773 - faceX, bottom + faceDy - 68, 28, 14);
+    MoveCtrl(hwnd, panel::kRegisterMorphButton1, 675 - faceX, bottom + faceDy - 141, 50, 19);
+    MoveCtrl(hwnd, panel::kRegisterMorphButton0, 675 - faceX, bottom + faceDy - 71, 50, 19);
+    MoveCtrl(hwnd, panel::kRegisterMorphButton3, 807 - faceX, bottom + faceDy - 71, 50, 19);
+    MoveCtrl(hwnd, panel::kRegisterMorphButton2, 807 - faceX, bottom + faceDy - 141, 50, 19);
 
     // The original updates bandXBase2 only after the complete facial group above;
     // the adjusted base belongs exclusively to the following view/play band.
@@ -296,6 +298,8 @@ void HandleWindowSize(MMDApp* app) {
         bandXBase2 += 251; // 0x4448A8
     if (cameraMode == 0)
         bandXBase2 += 13; // 0x444895
+    if (FaceDocked(app))
+        bandXBase2 = 663; // view/play sit next to the curve panel
     MoveCtrl(hwnd, panel::kViewFrontButton, 886 - bandXBase2, bottom - 141, 38, 17);
     MoveCtrl(hwnd, panel::kViewBackButton, 925 - bandXBase2, bottom - 141, 37, 17);
     MoveCtrl(hwnd, panel::kViewTopButton, 963 - bandXBase2, bottom - 141, 37, 17);
