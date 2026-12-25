@@ -78,3 +78,10 @@ This is for MikuDanceStudio only, not the original MMD.
 - No key delete in the graph editor; the Smooth ON/OFF switch is not part of undo
 - Curves are saved beside the program (smooth_curves.txt), not in the project
 - Changes to our code should become normal source files, not more patching in the .yml
+
+## Step 4 progress (UI upgrade only, no behaviour changes)
+- Browser look approved: dark docked layout, few colors, icons, bone buttons on the right
+- 4a: DONE dark theme (app\Data\color.txt)
+- 4b: DONE (works on my PC, screenshot checked) fix7.ps1 dark buttons + icons (src/window/ui_notify.cpp)
+- 4c: NEXT docked layout, following the approved browser look (MikuDanceStudio_new_look.html)
+- Repository: https://github.com/adrianooliveira846-ux/MMD-smooth
