@@ -16,7 +16,7 @@ This is for MikuDanceStudio only, not the original MMD.
 - Source: https://github.com/jstzwj/MikuDanceStudio, commit 110aff38920e58fdef0fb069a517334b099f5d7c
 - Graph editor: a patch inside .github/workflows/smooth.yml in this repository
 - Current code = the commit above + patch in smooth.yml + keys.ps1 + keys2.ps1 + graph.ps1 +
-  pose.ps1 + fix.ps1 + fix3.ps1 + fix4.ps1 + fix6.ps1 (fix6 undoes fix5) (fix3 replaces fix2) (run in that order; all scripts are in this repository)
+  pose.ps1 + fix.ps1 + fix3.ps1 + fix4.ps1 + fix6.ps1 + fix7.ps1 + fix8.ps1 + fix9.ps1 (fix6 undoes fix5) (fix3 replaces fix2) (run in that order; all scripts are in this repository)
 - Graph editor source (normal files): src/model/smooth_graph.inl (window), smooth_math.h (curves),
   smooth_hooks.h (undo link). Edit these directly; they replace the graph code in smooth.yml
 - G/R posing: src/app/smooth_pose.inl (normal file, copied by pose.ps1)
@@ -83,5 +83,10 @@ This is for MikuDanceStudio only, not the original MMD.
 - Browser look approved: dark docked layout, few colors, icons, bone buttons on the right
 - 4a: DONE dark theme (app\Data\color.txt)
 - 4b: DONE (works on my PC, screenshot checked) fix7.ps1 dark buttons + icons (src/window/ui_notify.cpp)
-- 4c: NEXT docked layout, following the approved browser look (MikuDanceStudio_new_look.html)
+- 4c: docked layout, following the approved browser look (MikuDanceStudio_new_look.html), in parts:
+  - 4c-1: fix8.ps1 bone buttons docked on the right (builds on my PC); fix9.ps1 stops the
+    3D view covering them (NOT yet tested). Dock shows in
+    model mode with the bone panel open; facial and view panels slide left
+  - NEXT: 4c-2 camera/model panels into the right dock, 4c-3 timeline along the bottom,
+    4c-4 bone list on the left, top toolbar
 - Repository: https://github.com/adrianooliveira846-ux/MMD-smooth
