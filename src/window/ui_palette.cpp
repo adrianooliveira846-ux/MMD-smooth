@@ -113,9 +113,10 @@ void PaintTimelinePanelBackground(HDC hdc) {
                     1); // 0x42D089
     FillPanelBottom(hdc, 3, 3, side - 3, 47, app->ThemeColorAt(4), app->ThemeColorAt(5),
                     1); // 0x42D0B1
-    FillPanelBottom(hdc, 218, bottom - 157, 358, bottom - 3, app->ThemeColorAt(8),
-                    app->ThemeColorAt(9),
-                    1); // 0x42D0E1
+    if (BoneDockWidth(app) == 0)
+        FillPanelBottom(hdc, 218, bottom - 157, 358, bottom - 3, app->ThemeColorAt(8),
+                        app->ThemeColorAt(9),
+                        1); // 0x42D0E1
 
     // Block A (0x42D0E6..0x42D179): IK/FK-style width switch; left 0x169,
     // top bottom-157, bottom bottom-3, colours 0xA0600/0xA0604.
@@ -123,15 +124,16 @@ void PaintTimelinePanelBackground(HDC hdc) {
     const COLORREF colD = app->ThemeColorAt(11);
     const BottomPanelLayout panelLayout = ComputeBottomPanelLayout(app);
     std::int32_t xOff = panelLayout.leading;
-    if (app->CameraMode() != 0) {                                                        // 0x2F8
+    if (BoneDockWidth(app) != 0) {
+        // both boxes are drawn by PaintBoneDockBox
+    } else if (app->CameraMode() != 0) {                                                 // 0x2F8
         if (app->PanelExpanded(UiPanel::Camera) != 0) {                                  // 0x2F9
             FillPanelBottom(hdc, 0x169, bottom - 157, 0x202, bottom - 3, colC, colD, 1); // 0x42D123
         } else {
             FillPanelBottom(hdc, 0x169, bottom - 157, 0x17B, bottom - 3, colC, colD, 1); // 0x42D13B
         }
     } else if (app->PanelExpanded(UiPanel::Bone) != 0) {                             // 0x2FC
-        if (BoneDockWidth(app) == 0) // docked box is drawn by PaintBoneDockBox
-            FillPanelBottom(hdc, 0x169, bottom - 157, 0x22E, bottom - 3, colC, colD, 1); // 0x42D15C
+        FillPanelBottom(hdc, 0x169, bottom - 157, 0x22E, bottom - 3, colC, colD, 1); // 0x42D15C
     } else {
         FillPanelBottom(hdc, 0x169, bottom - 157, 0x17B, bottom - 3, colC, colD, 1); // 0x42D174
     }
@@ -244,7 +246,10 @@ void PaintBoneDockBox(HDC hdc) {
     RECT rc;
     GetClientRect(app->MainWindow(), &rc);
     const int left = rc.right - kBoneDockWidth + 2;
-    FillPanelBottom(hdc, left, 27, left + 197, 181, app->ThemeColorAt(10), app->ThemeColorAt(11), 1);
+    const bool open = app->PanelExpanded(app->CameraMode() != 0 ? UiPanel::Camera : UiPanel::Bone) != 0;
+    FillPanelBottom(hdc, left, 27, left + 197, open ? 181 : 45, app->ThemeColorAt(10),
+                    app->ThemeColorAt(11), 1);
+    FillPanelBottom(hdc, left, 185, left + 197, 339, app->ThemeColorAt(8), app->ThemeColorAt(9), 1);
 }
 
 void PaintViewportStatus(HDC hdc) {

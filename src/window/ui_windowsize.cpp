@@ -110,6 +110,10 @@ void HandleWindowSize(MMDApp* app) {
     RECT cb;                  // var_30
     GetClientRect(hwnd, &cb); // 0x443563
     const std::int32_t bottom = cb.bottom;
+    const int boneDx = BoneDockDx(app, cb.right);
+    const int boneDy = BoneDockDy(app, cb.bottom);
+    const int modelDx = ModelDockDx(app, cb.right);
+    const int modelDy = ModelDockDy(app, cb.bottom);
 
     // --- left tool row (0x4433F5..0x443555) --------------------------------
     MoveCtrl(hwnd, panel::kUndoButton, side / 2 - 80, 21, 70, 24);
@@ -141,26 +145,26 @@ void HandleWindowSize(MMDApp* app) {
     MoveCtrl(hwnd, panel::kCurveCopyButton, 144, bottom - 78, 63, 18);
     MoveCtrl(hwnd, panel::kInterpCurveCombo, 144, bottom - 135, 63, 120);
     MoveCtrl(hwnd, panel::kAutoInterpolationCheckbox, 144, bottom - 105, 13, 13);
-    MoveCtrl(hwnd, panel::kMainComboModel, 225, bottom - 138, 125, 200);
-    MoveCtrl(hwnd, panel::kLoadModelButton, 224, bottom - 112, 60, 21);
-    MoveCtrl(hwnd, panel::kDeleteModelButton, 291, bottom - 112, 60, 21);
-    MoveCtrl(hwnd, panel::kRegisterModelDisplayButton, 291, bottom - 35, 60, 28);
-    MoveCtrl(hwnd, panel::kModelVisibleCheckbox, 225, bottom - 84, 13, 13);
-    MoveCtrl(hwnd, panel::kShadowCheckbox, 267, bottom - 86, 40, 18);
-    MoveCtrl(hwnd, panel::kAddBlendCheckbox, 310, bottom - 86, 41, 18);
-    MoveCtrl(hwnd, panel::kEditExternalParentButton, 328, bottom - 62, 22, 22);
-    MoveCtrl(hwnd, panel::kIkChainCombo, 225, bottom - 61, 100, 100);
-    MoveCtrl(hwnd, panel::kIkOnRadio, 227, bottom - 36, 13, 13);
-    MoveCtrl(hwnd, panel::kIkOffRadio, 227, bottom - 19, 13, 13);
-    MoveCtrl(hwnd, panel::kResetCameraButton, 368, bottom - 139, 70, 23);
-    MoveCtrl(hwnd, panel::kPerspectiveCheckbox, 443, bottom - 139, 65, 23);
-    MoveCtrl(hwnd, panel::kFovEdit, 477, bottom - 111, 30, 14);
-    MoveCtrl(hwnd, panel::kFovSlider, 363, bottom - 95, 151, 20);
-    MoveCtrl(hwnd, panel::kRegisterCameraButton, 463, bottom - 40, 45, 33);
-    MoveCtrl(hwnd, panel::kMainComboNormal, 368, bottom - 53, 90, 100);
-    MoveCtrl(hwnd, panel::kBoneRegisterCombo, 368, bottom - 28, 90, 300);
-    MoveCtrl(hwnd, panel::kExpandCameraPanelButton, 363, bottom - 155, 14, 14);
-    MoveCtrl(hwnd, panel::kCollapseCameraPanelButton, 363, bottom - 155, 14, 14);
+    MoveCtrl(hwnd, panel::kMainComboModel, modelDx + 225, bottom + modelDy - 138, 125, 200);
+    MoveCtrl(hwnd, panel::kLoadModelButton, modelDx + 224, bottom + modelDy - 112, 60, 21);
+    MoveCtrl(hwnd, panel::kDeleteModelButton, modelDx + 291, bottom + modelDy - 112, 60, 21);
+    MoveCtrl(hwnd, panel::kRegisterModelDisplayButton, modelDx + 291, bottom + modelDy - 35, 60, 28);
+    MoveCtrl(hwnd, panel::kModelVisibleCheckbox, modelDx + 225, bottom + modelDy - 84, 13, 13);
+    MoveCtrl(hwnd, panel::kShadowCheckbox, modelDx + 267, bottom + modelDy - 86, 40, 18);
+    MoveCtrl(hwnd, panel::kAddBlendCheckbox, modelDx + 310, bottom + modelDy - 86, 41, 18);
+    MoveCtrl(hwnd, panel::kEditExternalParentButton, modelDx + 328, bottom + modelDy - 62, 22, 22);
+    MoveCtrl(hwnd, panel::kIkChainCombo, modelDx + 225, bottom + modelDy - 61, 100, 100);
+    MoveCtrl(hwnd, panel::kIkOnRadio, modelDx + 227, bottom + modelDy - 36, 13, 13);
+    MoveCtrl(hwnd, panel::kIkOffRadio, modelDx + 227, bottom + modelDy - 19, 13, 13);
+    MoveCtrl(hwnd, panel::kResetCameraButton, boneDx + 368, bottom + boneDy - 139, 70, 23);
+    MoveCtrl(hwnd, panel::kPerspectiveCheckbox, boneDx + 443, bottom + boneDy - 139, 65, 23);
+    MoveCtrl(hwnd, panel::kFovEdit, boneDx + 477, bottom + boneDy - 111, 30, 14);
+    MoveCtrl(hwnd, panel::kFovSlider, boneDx + 363, bottom + boneDy - 95, 151, 20);
+    MoveCtrl(hwnd, panel::kRegisterCameraButton, boneDx + 463, bottom + boneDy - 40, 45, 33);
+    MoveCtrl(hwnd, panel::kMainComboNormal, boneDx + 368, bottom + boneDy - 53, 90, 100);
+    MoveCtrl(hwnd, panel::kBoneRegisterCombo, boneDx + 368, bottom + boneDy - 28, 90, 300);
+    MoveCtrl(hwnd, panel::kExpandCameraPanelButton, boneDx + 363, bottom + boneDy - 155, 14, 14);
+    MoveCtrl(hwnd, panel::kCollapseCameraPanelButton, boneDx + 363, bottom + boneDy - 155, 14, 14);
 
     // --- option band 1: base bandXBase (original v52; 0x443B02..0x443D9E) --
     // bandXBase = -18, or 117 while bone mode is off (optflag[0] set) and the
@@ -176,6 +180,8 @@ void HandleWindowSize(MMDApp* app) {
     std::int32_t bandXBase = -18;
     if (cameraMode != 0 && cameraPanelExpanded == 0)
         bandXBase = 117; // 0x443B1A
+    if (cameraMode != 0 && BoneDockWidth(app) != 0)
+        bandXBase = 281; // camera and model boxes are in the dock
     MoveCtrl(hwnd, panel::kLightColorSliderR, 514 - bandXBase, bottom - 140, 136, 18);
     MoveCtrl(hwnd, panel::kLightColorEditR, 650 - bandXBase, bottom - 140, 23, 14);
     MoveCtrl(hwnd, panel::kLightColorSliderG, 514 - bandXBase, bottom - 122, 136, 18);
@@ -232,8 +238,6 @@ void HandleWindowSize(MMDApp* app) {
     // band 4 controls use fixed X -------------------------------------------
     if (cameraMode != 0 && accessoryPanelExpanded == 0)
         bandXBase += 178;
-    const int boneDx = BoneDockDx(app, cb.right);
-    const int boneDy = BoneDockDy(app, cb.bottom);
     MoveCtrl(hwnd, panel::kExpandBonePanelButton, boneDx + 363, bottom + boneDy - 155, 14, 14);
     MoveCtrl(hwnd, panel::kCollapseBonePanelButton, boneDx + 363, bottom + boneDy - 155, 14, 14);
     MoveCtrl(hwnd, panel::kBoneSelectRadio, boneDx + 366, bottom + boneDy - 140, 60, 28);
@@ -257,7 +261,8 @@ void HandleWindowSize(MMDApp* app) {
     if (bonePanelExpanded == 0 && cameraMode == 0)
         bandXBase += 179;                                                         // 0x444453
     std::int32_t bandXBase2 = cameraMode != 0 ? bandXBase - 180 : bandXBase + 53; // 0x44445D
-    bandXBase2 += BoneDockWidth(app); // slide into the docked bone box's place
+    if (cameraMode == 0 && BoneDockWidth(app) != 0)
+        bandXBase2 = 378; // bone and model boxes are in the dock
     MoveCtrl(hwnd, panel::kExpandMorphPanelButton, 598 - bandXBase2, bottom - 155, 14, 14);
     MoveCtrl(hwnd, panel::kCollapseMorphPanelButton, 598 - bandXBase2, bottom - 155, 14, 14);
     MoveCtrl(hwnd, panel::kMorphCombo1, 618 - bandXBase2, bottom - 120, 92, 500);

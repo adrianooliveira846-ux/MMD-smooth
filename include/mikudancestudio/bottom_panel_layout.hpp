@@ -8,22 +8,28 @@ namespace mikudancestudio {
 
 // Horizontal-collapse state shared by the bottom-panel background and its
 // GDI labels. The original advances the offset only for collapsed panels.
-// Right dock for the bone buttons: model mode, bone panel open, one window.
+// Right dock (one window): bone or camera panel on top, model panel below.
 constexpr int kBoneDockWidth = 200;
 
 inline int BoneDockWidth(const MMDApp* app) {
-    const bool docked = app->CameraMode() == 0 && app->PanelExpanded(UiPanel::Bone) != 0 &&
-                        app->state.floatingWindow == nullptr && app->state.fullscreenMode == 0;
+    const bool docked = app->state.floatingWindow == nullptr && app->state.fullscreenMode == 0;
     return docked ? kBoneDockWidth : 0;
 }
 
-// The bone box starts at (359+2, bottom-157) in the old bottom strip. Add these
-// to those coordinates to get the docked place (top of the right edge).
+// Add these to a control's old bottom-strip position to get its place in the dock.
+// Bone/camera box: old corner (359+2, bottom-157), now at y 27.
 inline int BoneDockDx(const MMDApp* app, int clientRight) {
     return BoneDockWidth(app) != 0 ? clientRight - kBoneDockWidth - 359 : 0;
 }
 inline int BoneDockDy(const MMDApp* app, int clientBottom) {
     return BoneDockWidth(app) != 0 ? 184 - clientBottom : 0;
+}
+// Model box: old corner (218, bottom-157), now centred at y 185.
+inline int ModelDockDx(const MMDApp* app, int clientRight) {
+    return BoneDockWidth(app) != 0 ? clientRight - 388 : 0;
+}
+inline int ModelDockDy(const MMDApp* app, int clientBottom) {
+    return BoneDockWidth(app) != 0 ? 342 - clientBottom : 0;
 }
 
 struct BottomPanelLayout {
@@ -48,9 +54,9 @@ inline BottomPanelLayout ComputeBottomPanelLayout(const MMDApp* app) {
         result.leading = cameraExpanded ? -18 : 117;
     else
         result.leading = boneExpanded ? 35 : 214;
-    // Bone box docked: the facial and view panels slide left into its place.
-    if (!camera)
-        result.leading += BoneDockWidth(app);
+    // Docked: the remaining bottom panels start right after the curve panel.
+    if (BoneDockWidth(app) != 0)
+        result.leading = camera ? 281 : 378;
 
     result.afterLightOrFace = result.leading;
     if (camera) {

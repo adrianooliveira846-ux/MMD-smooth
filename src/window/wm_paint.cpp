@@ -143,6 +143,8 @@ void HandleWindowPaint(MMDApp* app) {
     }
     const int boneDx = BoneDockDx(app, rc.right);
     const int boneDy = BoneDockDy(app, rc.bottom);
+    const int modelDx = ModelDockDx(app, rc.right);
+    const int modelDy = ModelDockDy(app, rc.bottom);
 
     if (en) {
         Lbl(app, "Interpolation curve", hdc, 12, 60, rc.bottom - 155);
@@ -166,14 +168,14 @@ void HandleWindowPaint(MMDApp* app) {
         Lbl(app, kJpLblBoneFrameManip, hdc, 12, side / 2 - 55, 7);
 
     if (en) {
-        Lbl(app, "model manipulation", hdc, 12, 238, rc.bottom - 155);
-        Lbl(app, "disp", hdc, 12, 240, rc.bottom - 83);
+        Lbl(app, "model manipulation", hdc, 12, modelDx + 238, rc.bottom + modelDy - 155);
+        Lbl(app, "disp", hdc, 12, modelDx + 240, rc.bottom + modelDy - 83);
     } else {
-        Lbl(app, kJpLblModelManip, hdc, 12, 258, rc.bottom - 155);
-        Lbl(app, kJpLblDisp, hdc, 12, 240, rc.bottom - 83);
+        Lbl(app, kJpLblModelManip, hdc, 12, modelDx + 258, rc.bottom + modelDy - 155);
+        Lbl(app, kJpLblDisp, hdc, 12, modelDx + 240, rc.bottom + modelDy - 83);
     }
-    Lbl(app, "ON", hdc, 12, 244, rc.bottom - 35);
-    Lbl(app, kLabelOff, hdc, 12, 244, rc.bottom - 18);
+    Lbl(app, "ON", hdc, 12, modelDx + 244, rc.bottom + modelDy - 35);
+    Lbl(app, kLabelOff, hdc, 12, modelDx + 244, rc.bottom + modelDy - 18);
 
     // --- manipulation-mode panel labels ----------------------------------
     // v9 accumulates the horizontal shift of the right-hand panels exactly
@@ -183,14 +185,16 @@ void HandleWindowPaint(MMDApp* app) {
     if (app->CameraMode() != 0) {
         if (app->PanelExpanded(UiPanel::Camera) != 0) {
             if (en) {
-                Lbl(app, "camera", hdc, 12, 423, rc.bottom - 155);
-                Lbl(app, "view angle ", hdc, 11, 368, rc.bottom - 107);
-                Lbl(app, "follow bone", hdc, 11, 368, rc.bottom - 67);
+                Lbl(app, "camera", hdc, 12, boneDx + 423, rc.bottom + boneDy - 155);
+                Lbl(app, "view angle ", hdc, 11, boneDx + 368, rc.bottom + boneDy - 107);
+                Lbl(app, "follow bone", hdc, 11, boneDx + 368, rc.bottom + boneDy - 67);
             } else {
-                Lbl(app, kJpLblCameraManip, hdc, 12, 410, rc.bottom - 155);
-                Lbl(app, kJpLblViewAngle, hdc, 11, 368, rc.bottom - 107);
-                Lbl(app, kJpLblFollowBone, hdc, 11, 368, rc.bottom - 67);
+                Lbl(app, kJpLblCameraManip, hdc, 12, boneDx + 410, rc.bottom + boneDy - 155);
+                Lbl(app, kJpLblViewAngle, hdc, 11, boneDx + 368, rc.bottom + boneDy - 107);
+                Lbl(app, kJpLblFollowBone, hdc, 11, boneDx + 368, rc.bottom + boneDy - 67);
             }
+        } else if (BoneDockWidth(app) != 0) {
+            Lbl(app, en ? "camera" : kJpLblCameraManip, hdc, 12, boneDx + 413, rc.bottom + boneDy - 155);
         } else {
             if (en) {
                 Lbl(app, "c", hdc, 12, 368, rc.bottom - 130);
@@ -212,6 +216,9 @@ void HandleWindowPaint(MMDApp* app) {
             Lbl(app, "bone manipulation", hdc, 12, boneDx + 413, rc.bottom + boneDy - 155);
         else
             Lbl(app, kJpLblBoneManip, hdc, 12, boneDx + 425, rc.bottom + boneDy - 155);
+    } else if (BoneDockWidth(app) != 0) {
+        Lbl(app, en ? "bone manipulation" : kJpLblBoneManip, hdc, 12, boneDx + 413,
+            rc.bottom + boneDy - 155);
     } else {
         if (en) {
             Lbl(app, "b", hdc, 12, 367, rc.bottom - 130);
